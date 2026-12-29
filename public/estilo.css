@@ -1,0 +1,53 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; color: #f5f5f5; background: #0f1226; overflow: hidden; }
+#escena { position: fixed; inset: 0; }
+.oculto { display: none !important; }
+
+.modal { position: fixed; inset: 0; display: grid; place-items: center; background: #0a0c1ccc; z-index: 5; padding: 16px; }
+.caja { background: #1b1f3b; border: 1px solid #3a4070; border-radius: 18px; padding: 28px; width: min(360px, 100%); text-align: center; display: flex; flex-direction: column; gap: 14px; max-height: 92vh; overflow: auto; }
+.caja.ancha { width: min(620px, 100%); }
+h1 { font-size: 34px; color: #ffd54f; letter-spacing: 1px; }
+
+input { padding: 12px; border-radius: 10px; border: 1px solid #4b528a; background: #111430; color: #fff; font-size: 16px; }
+button { padding: 10px 16px; border: 0; border-radius: 10px; background: #ffb300; color: #1a1300; font-weight: 700; font-size: 15px; cursor: pointer; }
+button:hover:not(:disabled) { filter: brightness(1.12); }
+button:disabled { opacity: .4; cursor: default; }
+button.sec { background: #3a4070; color: #fff; }
+button.mini { padding: 4px 8px; font-size: 12px; }
+
+#personajes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.personaje { background: #111430; color: #fff; border: 2px solid transparent; font-weight: 400; font-size: 12px; }
+.personaje span { display: block; font-size: 30px; }
+.personaje.mio { border-color: #ffd54f; }
+#lista-sala { list-style: none; }
+
+.panel { position: fixed; background: #151935e0; border: 1px solid #343a68; border-radius: 14px; padding: 10px; z-index: 2; }
+#jugadores { top: 12px; left: 12px; width: 230px; display: flex; flex-direction: column; gap: 6px; }
+#jugadores:empty, #derecha.oculto { display: none; }
+.jugador { border-left: 5px solid; border-radius: 8px; padding: 6px 8px; background: #10132b; font-size: 13px; }
+.jugador.turno { background: #2b3167; box-shadow: 0 0 0 1px #ffd54f; }
+.jugador.fuera { opacity: .4; }
+.jugador b { font-size: 14px; }
+#derecha { top: 12px; right: 12px; width: 250px; font-size: 13px; }
+#ronda { font-weight: 700; margin-bottom: 6px; }
+#evento { background: #7b3f00; padding: 8px; border-radius: 8px; margin-bottom: 8px; }
+#registro { max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: 3px; color: #c9cdf0; }
+
+#barra { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); text-align: center; z-index: 3; width: max-content; max-width: 94vw; }
+#aviso { background: #151935ee; padding: 8px 16px; border-radius: 10px; margin-bottom: 8px; }
+#botones { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+
+#propiedades { left: 12px; bottom: 12px; width: 230px; max-height: 32vh; overflow: auto; font-size: 13px; }
+.prop { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+.prop i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.prop span { flex: 1; }
+
+#carta { position: fixed; top: 18%; left: 50%; transform: translateX(-50%); background: #fff8e1; color: #3e2723; border: 4px solid #ffb300; border-radius: 14px; padding: 18px 24px; max-width: 320px; text-align: center; z-index: 4; font-weight: 600; animation: entra .35s ease-out; pointer-events: none; }
+@keyframes entra { from { opacity: 0; transform: translateX(-50%) scale(.6) rotate(-8deg); } }
+#error { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #c62828; padding: 8px 16px; border-radius: 10px; z-index: 9; }
+
+@media (max-width: 900px) {
+  #jugadores { width: 160px; font-size: 11px; }
+  #derecha { display: none; }
+  #propiedades { bottom: 130px; width: 180px; }
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magnate Inca</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/estilo.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <div id="escena"></div>
+
+  <div id="entrada" class="modal">
+    <form class="caja" id="form-entrar">
+      <h1>Magnate Inca</h1>
+      <p>Compra el Perú y deja en la quiebra a tus amigos.</p>
+      <input id="nombre" maxlength="16" placeholder="Tu nombre" autocomplete="off" required>
+      <button>Entrar</button>
+    </form>
+  </div>
+
+  <div id="sala" class="modal oculto">
+    <div class="caja ancha">
+      <h2>Sala de espera</h2>
+      <p>Elige tu personaje. Se necesitan de 2 a 6 jugadores.</p>
+      <div id="personajes"></div>
+      <ul id="lista-sala"></ul>
+      <button id="empezar">Empezar partida</button>
+      <p id="espera">Esperando a que el anfitrión empiece…</p>
+    </div>
+  </div>
+
+  <aside id="jugadores" class="panel"></aside>
+  <aside id="derecha" class="panel">
+    <div id="ronda"></div>
+    <div id="evento" class="oculto"></div>
+    <div id="registro"></div>
+  </aside>
+
+  <div id="barra" class="oculto">
+    <div id="aviso"></div>
+    <div id="botones"></div>
+  </div>
+
+  <div id="propiedades" class="panel oculto"></div>
+  <div id="carta" class="oculto"></div>
+  <div id="error" class="oculto"></div>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
