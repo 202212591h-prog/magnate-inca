@@ -18,16 +18,21 @@
       <h1>Magnate Inca</h1>
       <p>Compra el Perú y deja en la quiebra a tus amigos.</p>
       <input id="nombre" maxlength="16" placeholder="Tu nombre" autocomplete="off" required>
-      <button>Entrar</button>
+      <button>Entrar con amigos</button>
+      <button type="button" id="solo" class="sec">🤖 Jugar contra robots</button>
     </form>
   </div>
 
   <div id="sala" class="modal oculto">
     <div class="caja ancha">
       <h2>Sala de espera</h2>
-      <p>Elige tu personaje. Se necesitan de 2 a 6 jugadores.</p>
+      <div id="invitar"></div>
+      <div id="ajustes"></div>
+      <p>Elige tu personaje (solo cambia la apariencia). De 2 a 6 jugadores.</p>
       <div id="personajes"></div>
+      <div id="robots"><button id="mas-robot" class="sec">🤖 Agregar robot</button> <button id="menos-robot" class="sec">Quitar robot</button></div>
       <ul id="lista-sala"></ul>
+      <button id="mando" class="sec oculto">👑 Tomar el mando (esta es la PC del juego)</button>
       <button id="empezar">Empezar partida</button>
       <p id="espera">Esperando a que el anfitrión empiece…</p>
     </div>
@@ -35,18 +40,30 @@
 
   <aside id="jugadores" class="panel"></aside>
   <aside id="derecha" class="panel">
-    <div id="ronda"></div>
+    <span id="ronda"></span>
+    <button id="ver-registro" class="mini sec" title="Historial">📜</button>
     <div id="evento" class="oculto"></div>
-    <div id="registro"></div>
+    <div id="registro" class="oculto"></div>
   </aside>
 
+  <button id="vista" class="sec">🔭 Ver desde arriba</button>
+  <div id="ficha-casilla" class="oculto"></div>
+
+  <div id="decision" class="oculto"></div>
+  <div id="herramientas" class="oculto">
+    <button id="ver-cartas">🃏 Mis cartas</button>
+    <button id="ver-obra">🏗️ Construir</button>
+  </div>
+  <div id="ventana" class="oculto"></div>
   <div id="barra" class="oculto">
+    <div id="cuenta" class="oculto"></div>
     <div id="aviso"></div>
     <div id="botones"></div>
   </div>
 
   <div id="propiedades" class="panel oculto"></div>
-  <div id="carta" class="oculto"></div>
+  <div id="actividad" class="modal oculto"></div>
+  <canvas id="confeti"></canvas>
   <div id="error" class="oculto"></div>
 
   <script type="module" src="/main.js"></script>

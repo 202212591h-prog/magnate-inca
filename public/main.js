@@ -1,5 +1,11 @@
 // Conexión con el servidor e interfaz.
 import { crearTablero } from '/tablero.js';
+import { pintarActividad } from '/actividades.js';
+import { efectos } from '/efectos.js';
+import { escenas } from '/escenas.js';
+import { pintarPaneles } from '/jugadores.js';
+import { decision } from '/decision.js';
+import { mochila } from '/mochila.js';
 
 const $ = (id) => document.getElementById(id);
 // Todo texto se inserta como texto, nunca como HTML (los nombres los escriben los jugadores).
@@ -10,8 +16,9 @@ function el(etiqueta, props = {}, ...hijos) {
 }
 
 let ws, datos, tablero, estado, miId;
-let cartaVista = '';
 let relojSubasta;
+let robotsPendientes = 0;
+let relojTurno;
 
 const token = () => sessionStorage.getItem('token');
 const enviar = (tipo, extra = {}) => ws.readyState === 1 && ws.send(JSON.stringify({ tipo, ...extra }));
@@ -27,7 +34,11 @@ function conectar() {
     const m = JSON.parse(ev.data);
     if (m.tipo === 'datos') {
       datos = m;
-      tablero ??= crearTablero($('escena'), m.tablero, m.grupos);
+      if (!tablero) {
+        tablero = crearTablero($('escena'), m.tablero);
+        tablero.alSenalar(mostrarCasilla);
+        tablero.alTocarDados(() => enviar('tirar'));
+      }
     } else if (m.tipo === 'bienvenida') {
       miId = m.token;
       sessionStorage.setItem('token', m.token);
@@ -35,6 +46,12 @@ function conectar() {
     } else if (m.tipo === 'estado') {
       estado = m.estado;
       pintar();
+    } else if (m.tipo === 'fuera') {
+      sessionStorage.removeItem('token');
+      miId = null;
+      $('sala').classList.add('oculto');
+      $('entrada').classList.remove('oculto');
+      mostrarError('El anfitrión te sacó de la sala');
     } else if (m.tipo === 'error') {
       mostrarError(m.texto);
     }
@@ -56,38 +73,103 @@ $('form-entrar').onsubmit = (e) => {
   enviar('entrar', { nombre, token: token() });
 };
 $('empezar').onclick = () => enviar('empezar');
+$('mando').onclick = () => enviar('mando');
+
+const ETIQUETAS = {
+  maximo: ['👥 Jugadores (máximo)', (v) => v],
+  dinero: ['💰 Dinero inicial', (v) => `S/${v}`],
+  rondas: ['⏳ Rondas', (v) => v],
+  cartas: ['🃏 Cartas de poder', (v) => (v ? `${v} por jugador` : 'Sin cartas')],
+  uso: ['♻️ Al usar una carta', (v) => (v === 'una' ? 'Se gasta' : 'Vuelve en 4 rondas')],
+};
+
+// El enlace se copia a la manera clásica: el portapapeles moderno no funciona con http.
+function filaEnlace(url) {
+  const campo = el('input', { value: url, readOnly: true });
+  return el('div', { className: 'enlace' }, campo, el('button', {
+    textContent: '📋 Copiar',
+    onclick: (e) => {
+      campo.select();
+      document.execCommand('copy');
+      e.target.textContent = '✅ Copiado';
+    },
+  }));
+}
+let invitacionLista = false;
+
+function pintarAjustes(anfitrion) {
+  if (!invitacionLista) {
+    invitacionLista = true;
+    $('invitar').replaceChildren(el('b', { textContent: '🔗 Manda este enlace a tus amigos' }), ...datos.enlaces.map(filaEnlace));
+  }
+  if (document.activeElement?.closest('#ajustes')) return;
+  $('ajustes').replaceChildren(...Object.entries(ETIQUETAS).map(([clave, [titulo, ver]]) => {
+    const lista = el('select', { disabled: !anfitrion },
+      ...datos.opciones[clave].map((v) => el('option', { value: String(v), textContent: ver(v), selected: estado.config[clave] === v })));
+    lista.onchange = () => {
+      lista.blur();
+      enviar('ajuste', { clave, valor: datos.opciones[clave][lista.selectedIndex] });
+    };
+    return el('label', {}, el('span', { textContent: titulo }), lista);
+  }));
+}
+
+$('vista').onclick = () => { $('vista').textContent = tablero.cambiarVista() ? '🎲 Vista 3D' : '🔭 Ver desde arriba'; };
+$('solo').onclick = () => {
+  if (!$('nombre').reportValidity()) return;
+  robotsPendientes = 3;
+  $('form-entrar').requestSubmit();
+};
+
+// Tarjeta grande con los datos de la casilla señalada.
+function mostrarCasilla(i, x, y) {
+  const ficha = $('ficha-casilla');
+  if (i === null || !estado || estado.fase === 'sala') return ficha.classList.add('oculto');
+  const c = datos.tablero[i];
+  const p = estado.props[i];
+  const dueno = p && estado.jugadores.find((j) => j.id === p.dueno);
+  ficha.replaceChildren(...[
+    el('b', { textContent: `${c.icono ?? ''} ${c.nombre}`, style: c.tipo === 'calle' ? `border-color:${datos.grupos[c.grupo]}` : '' }),
+    c.precio ? el('div', { textContent: `Precio S/${c.precio}` }) : null,
+    c.precio ? el('div', { textContent: dueno ? `Dueño: ${dueno.nombre}` : 'Sin dueño' }) : null,
+    p?.nivel ? el('div', { textContent: p.nivel === 4 ? '🏨 Hotel' : `Casas: ${p.nivel}` }) : null,
+    c.texto ? el('div', { textContent: c.texto }) : null].filter(Boolean));
+  ficha.style.left = `${Math.min(x + 16, innerWidth - 250)}px`;
+  ficha.style.top = `${Math.max(8, y - 110)}px`;
+  ficha.classList.remove('oculto');
+}
 
 function boton(texto, tipo, extra, deshabilitado = false, clase = '') {
   return el('button', { textContent: texto, disabled: deshabilitado, className: clase, onclick: () => enviar(tipo, extra) });
 }
 
+// Redibuja la pantalla con el estado que manda el servidor.
 function pintar() {
   const yo = estado.jugadores.find((j) => j.id === miId);
   $('entrada').classList.toggle('oculto', !!yo);
   if (!yo) return;
-  tablero.actualizar(estado, datos.personajes);
+  tablero.actualizar(estado, miId);
+  if (robotsPendientes && estado.fase === 'sala') {
+    for (; robotsPendientes > 0; robotsPendientes--) enviar('robot');
+  }
+  robotsPendientes = 0;
   const enSala = estado.fase === 'sala';
   $('sala').classList.toggle('oculto', !enSala);
   $('barra').classList.toggle('oculto', enSala);
   $('derecha').classList.toggle('oculto', enSala);
   $('jugadores').classList.toggle('oculto', enSala);
   pintarSala(yo);
-  pintarJugadores();
+  pintarPaneles(estado, datos, miId, (id) => enviar('expulsar', { id }));
   pintarBarra(yo);
-  pintarPropiedades(yo);
+  mochila(estado, datos, miId, enviar);
+  pintarActividad(estado, datos, yo, enviar);
+  efectos(estado);
+  escenas(estado, tablero, miId);
+  decision(estado, datos, miId, enviar, tablero);
 
-  $('ronda').textContent = `Ronda ${Math.min(estado.ronda, estado.maxRondas)} de ${estado.maxRondas} · Pozo S/${estado.pozo}`;
-  $('evento').classList.toggle('oculto', !estado.evento);
-  if (estado.evento) $('evento').textContent = `📢 ${estado.evento.nombre}: ${estado.evento.texto}`;
+  $('ronda').textContent = `Ronda ${Math.min(estado.ronda, estado.maxRondas)}/${estado.maxRondas} · Pozo S/${estado.pozo}`;
+  $('evento').classList.add('oculto');
   $('registro').replaceChildren(...[...estado.registro].reverse().map((t) => el('div', { textContent: t })));
-
-  const clave = estado.carta ? `${estado.tirada}-${estado.carta.texto}` : '';
-  if (clave && clave !== cartaVista) {
-    $('carta').textContent = `🃏 ${estado.carta.jugador}: ${estado.carta.texto}`;
-    $('carta').classList.remove('oculto');
-    setTimeout(() => $('carta').classList.add('oculto'), 3500);
-  }
-  cartaVista = clave;
 }
 
 function pintarSala(yo) {
@@ -98,32 +180,20 @@ function pintarSala(yo) {
       className: `personaje${yo.personaje === p.id ? ' mio' : ''}`,
       disabled: tomado,
       onclick: () => enviar('personaje', { valor: p.id }),
-    }, el('span', { textContent: p.icono }), el('b', { textContent: p.nombre }), el('div', { textContent: p.poder }));
+    }, el('span', { textContent: p.icono }), el('b', { textContent: p.nombre }));
   }));
-  $('lista-sala').replaceChildren(...estado.jugadores.map((j, i) => el('li', {
-    textContent: `${j.nombre}${i === 0 ? ' 👑' : ''}${j.id === yo.id ? ' (tú)' : ''}`,
-    style: `color:${j.color}`,
-  })));
-  const anfitrion = estado.jugadores[0].id === yo.id;
+  const mando = estado.anfitrion === yo.id;
+  $('lista-sala').replaceChildren(...estado.jugadores.map((j) => el('li', { style: `color:${j.color}` },
+    `${j.robot ? '🤖 ' : ''}${j.nombre}${j.id === estado.anfitrion ? ' 👑 anfitrión' : ''}${j.id === yo.id ? ' (tú)' : ''} `,
+    mando && j.id !== yo.id && boton('✖', 'sacar', { id: j.id }, false, 'mini sec'))));
+  $('mando').classList.toggle('oculto', mando || !datos.local);
+  pintarAjustes(mando);
+  const anfitrion = estado.anfitrion === yo.id;
+  $('mas-robot').disabled = estado.jugadores.length >= estado.config.maximo;
+  $('menos-robot').disabled = !estado.jugadores.some((j) => j.robot);
   $('empezar').classList.toggle('oculto', !anfitrion);
   $('empezar').disabled = estado.jugadores.length < 2;
   $('espera').classList.toggle('oculto', anfitrion);
-}
-
-function pintarJugadores() {
-  const anfitrion = estado.jugadores[0]?.id === miId;
-  $('jugadores').replaceChildren(...estado.jugadores.map((j, i) => {
-    const p = datos.personajes.find((x) => x.id === j.personaje);
-    return el('div', {
-      className: `jugador${i === estado.turno ? ' turno' : ''}${j.quebrado ? ' fuera' : ''}`,
-      style: `border-color:${j.color}`,
-      title: p.poder,
-    },
-    el('b', { textContent: `${p.icono} ${j.nombre}` }),
-    el('div', { textContent: j.quebrado ? 'En bancarrota' : `S/${j.dinero} · total S/${j.patrimonio}${j.carcel ? ' · 🔒' : ''}` }),
-    !j.conectado && !j.quebrado && el('div', { textContent: 'Desconectado ' },
-      anfitrion && boton('Expulsar', 'expulsar', { id: j.id }, false, 'mini sec')));
-  }));
 }
 
 function pintarBarra(yo) {
@@ -137,57 +207,46 @@ function pintarBarra(yo) {
   if (estado.fase === 'terminado') {
     const g = estado.jugadores.find((j) => j.id === estado.ganador);
     aviso = g ? `🏆 ¡${g.nombre} gana la partida!` : 'Partida terminada';
-    if (estado.jugadores[0].id === yo.id) botones.push(boton('Jugar otra vez', 'reiniciar'));
+    if (estado.anfitrion === yo.id) botones.push(boton('Jugar otra vez', 'reiniciar'));
   } else if (estado.fase === 'subasta') {
-    const s = estado.subasta;
-    const lider = estado.jugadores.find((j) => j.id === s.lider);
-    const fin = Date.now() + s.resta;
-    const texto = () => {
-      const seg = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
-      $('aviso').textContent = `🔨 Subasta de ${datos.tablero[s.casilla].nombre}: ${lider ? `S/${s.monto} (${lider.nombre})` : 'sin pujas'} · ${seg}s`;
-    };
-    texto();
-    relojSubasta = setInterval(texto, 250);
-    aviso = null;
-    for (const n of [10, 50, 100]) botones.push(boton(`+S/${n}`, 'pujar', { monto: n }, yo.quebrado || s.monto + n > yo.dinero));
+    aviso = `🔨 Subasta de ${datos.tablero[estado.subasta.casilla].nombre}`;
   } else if (miTurno) {
     if (estado.fase === 'tirar') {
+      aviso = '¡Es tu turno! Toca los dados 🎲';
       botones.push(boton('🎲 Tirar dados', 'tirar'));
       if (yo.carcel) botones.push(boton(yo.pases ? 'Usar pase' : 'Pagar fianza S/100', 'fianza', {}, !yo.pases && yo.dinero < 100, 'sec'));
     } else if (estado.fase === 'comprar') {
-      const precio = Math.round(casilla.precio * (yo.personaje === 'oso' ? 0.9 : 1));
       aviso = `¿Compras ${casilla.nombre}?`;
-      botones.push(boton(`Comprar S/${precio}`, 'comprar', {}, yo.dinero < precio), boton('Subastar', 'rechazar', {}, false, 'sec'));
     } else if (estado.fase === 'renta') {
-      const dueno = estado.jugadores.find((j) => j.id === estado.renta.dueno);
-      aviso = `Caíste en ${casilla.nombre}, de ${dueno.nombre}`;
-      botones.push(
-        boton(`Pagar S/${estado.renta.monto}`, 'pagar'),
-        boton(`⚔️ Duelo: nada o doble (${yo.duelos})`, 'duelo', {}, !yo.duelos, 'sec'),
-      );
+      aviso = 'Decide: pagar o ruleta rusa';
+    } else if (estado.fase === 'ruleta') {
+      aviso = estado.rueda.titulo;
+      botones.push(boton('🎡 Girar la ruleta', 'girar'));
     } else if (estado.fase === 'fin') {
+      // Desde un transporte se puede viajar a cualquiera de los otros tres.
+      if (casilla.tipo === 'transporte' && !yo.viajo) {
+        aviso = '🚌 ¿Quieres viajar a otro transporte?';
+        datos.tablero.forEach((c, i) => {
+          if (c.tipo === 'transporte' && i !== yo.pos) botones.push(boton(`${c.icono} ${c.nombre}`, 'viajar', { casilla: i }, false, 'sec'));
+        });
+      }
       botones.push(boton('Terminar turno', 'terminar'));
     }
   }
   if (aviso !== null) $('aviso').textContent = aviso;
+  clearInterval(relojTurno);
+  $('cuenta').classList.toggle('oculto', estado.reloj === null);
+  if (estado.reloj !== null) {
+    const fin = Date.now() + estado.reloj;
+    const marcar = () => {
+      const seg = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+      $('cuenta').textContent = `⏱️ ${seg}s`;
+      $('cuenta').classList.toggle('apurado', seg <= 10);
+    };
+    marcar();
+    relojTurno = setInterval(marcar, 250);
+  }
   $('botones').replaceChildren(...botones);
-}
-
-function pintarPropiedades(yo) {
-  const mias = Object.entries(estado.props).filter(([, p]) => p.dueno === yo.id);
-  $('propiedades').classList.toggle('oculto', estado.fase === 'sala' || mias.length === 0);
-  const miTurno = estado.jugadores[estado.turno].id === yo.id;
-  const puedeConstruir = miTurno && (estado.fase === 'tirar' || estado.fase === 'fin');
-  const puedeVender = miTurno && ['tirar', 'comprar', 'renta', 'fin'].includes(estado.fase);
-  $('propiedades').replaceChildren(el('b', { textContent: 'Tus propiedades' }), ...mias.map(([i, p]) => {
-    const c = datos.tablero[i];
-    const completo = c.tipo === 'calle' && datos.tablero.every((t, k) => t.grupo !== c.grupo || estado.props[k]?.dueno === yo.id);
-    return el('div', { className: 'prop' },
-      el('i', { style: `background:${c.tipo === 'calle' ? datos.grupos[c.grupo] : '#9e9e9e'}` }),
-      el('span', { textContent: `${c.nombre} ${p.nivel === 4 ? '🏨' : '🏠'.repeat(p.nivel)}` }),
-      completo && p.nivel < 4 && boton('+🏠', 'construir', { casilla: Number(i) }, !puedeConstruir, 'mini'),
-      boton('Vender', 'vender', { casilla: Number(i) }, !puedeVender, 'mini sec'));
-  }));
 }
 
 conectar();

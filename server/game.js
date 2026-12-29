@@ -1,13 +1,25 @@
 // Reglas del juego. El servidor es el único que decide; los navegadores solo piden acciones.
-import { TABLERO, PERSONAJES, COLORES, CARTAS, EVENTOS, INICIAL, SUELDO, FIANZA, MAX_NIVEL } from './data.js';
+import { TABLERO, PERSONAJES, COLORES, CARTAS, EVENTOS, MAZOS, FENOMENOS, INICIAL, SUELDO, FIANZA, MAX_NIVEL } from './data.js';
+
+import { actividades } from './actividades.js';
+import { poderes, AJUSTES } from './cartas.js';
 
 export const MAX_JUGADORES = 6;
-export const TIEMPO_SUBASTA = 8000;
+export const TIEMPO_SUBASTA = 12000;
+export const TIEMPO_DISPARO = 9000;
 
 export class Game {
-  constructor({ azar = Math.random, maxRondas = 30 } = {}) {
+  constructor({ azar = Math.random, maxRondas = 30, ahora = Date.now } = {}) {
     this.azar = azar;
+    this.ahora = ahora;
+    this.rueda = null;
+    this.reto = null;
+    this.ruso = null;
+    this.avisos = []; // cosas que los navegadores deben animar
+    this.contador = 0; // numera cada giro y minijuego
     this.maxRondas = maxRondas;
+    this.config = { ...AJUSTES, rondas: maxRondas };
+    this.anfitrionId = null;
     this.jugadores = [];
     this.fase = 'sala'; // sala, tirar, comprar, subasta, renta, fin, terminado
     this.turno = 0;
@@ -30,20 +42,35 @@ export class Game {
     if (this.registro.length > 40) this.registro.shift();
   }
 
+  avisar(aviso) {
+    this.avisos.push({ num: ++this.contador, ...aviso });
+    if (this.avisos.length > 15) this.avisos.shift();
+  }
+
   jugador(id) { return this.jugadores.find((j) => j.id === id); }
   get actual() { return this.jugadores[this.turno]; }
   vivos() { return this.jugadores.filter((j) => !j.quebrado); }
   dado() { return 1 + Math.floor(this.azar() * 6); }
   elegir(lista) { return lista[Math.floor(this.azar() * lista.length)]; }
 
-  unir(id, nombre) {
+  // El anfitrión es quien se eligió o, si no, la primera persona (nunca un robot).
+  get anfitrion() {
+    return this.jugadores.find((j) => j.id === this.anfitrionId && !j.robot) ?? this.jugadores.find((j) => !j.robot);
+  }
+
+  unir(id, nombre, robot = false) {
     if (this.fase !== 'sala') throw new Error('La partida ya empezó');
-    if (this.jugadores.length >= MAX_JUGADORES) throw new Error('La sala está llena');
+    // Si la sala está llena, una persona puede ocupar el sitio de un robot.
+    const sobra = !robot && this.jugadores.length >= this.config.maximo && this.jugadores.findLast((j) => j.robot);
+    if (sobra) this.quitar(sobra.id);
+    if (this.jugadores.length >= this.config.maximo) throw new Error('La sala está llena');
     const usados = new Set(this.jugadores.map((j) => j.personaje));
     const personaje = PERSONAJES.find((p) => !usados.has(p.id)).id;
     const colorUsado = new Set(this.jugadores.map((j) => j.color));
     this.jugadores.push({
       id,
+      robot,
+      cartas: [],
       nombre: String(nombre || 'Jugador').trim().slice(0, 16) || 'Jugador',
       personaje,
       color: COLORES.find((c) => !colorUsado.has(c)),
@@ -51,9 +78,21 @@ export class Game {
       pos: 0,
       carcel: 0, // turnos que le quedan preso
       pases: 0,
-      duelos: 2,
+      duelos: 1, // una sola ruleta rusa en toda la partida
+      inmuneHasta: 0, // ronda hasta la que no le pasa nada malo
+      pierde: 0, // turnos que debe saltarse
+      x2: 0, // próximas rentas que cobra al doble
+      escudo: 0, // próximas rentas que no paga
+      viajo: false,
+      vuelos: 0, // cambia al viajar para animar el salto
       quebrado: false,
     });
+  }
+
+  agregarRobot() {
+    const nombres = ['Robo Pepe', 'Robo Lucha', 'Robo Tito', 'Robo Nina', 'Robo Beto', 'Robo Rosa'];
+    const libre = nombres.find((n) => !this.jugadores.some((j) => j.nombre === n));
+    this.unir(`robot-${++this.contador}`, libre, true);
   }
 
   quitar(id) {
@@ -80,26 +119,35 @@ export class Game {
     }
     if (a.tipo === 'empezar') {
       if (this.fase !== 'sala') throw new Error('Ya empezó');
-      if (this.jugadores[0] !== j) throw new Error('Solo el anfitrión puede empezar');
+      if (this.anfitrion !== j) throw new Error('Solo el anfitrión puede empezar');
       if (this.jugadores.length < 2) throw new Error('Faltan jugadores (mínimo 2)');
+      this.aplicarAjustes();
       this.fase = 'tirar';
       this.log(`¡Empieza la partida! Turno de ${this.actual.nombre}`);
       return;
     }
     if (a.tipo === 'pujar') return this.pujar(j, a.monto);
+    if (a.tipo === 'toque') return this.toque(j);
+    if (a.tipo === 'jalar') return this.jalar(j);
+    if (a.tipo === 'apostar') return this.apostar(j, a.cuy);
 
     if (this.fase === 'sala' || this.fase === 'terminado') throw new Error('No hay partida en curso');
     if (j !== this.actual) throw new Error('No es tu turno');
 
     switch (a.tipo) {
       case 'tirar': return this.tirar(j);
+      case 'girar': return this.girar(j);
       case 'fianza': return this.pagarFianza(j);
       case 'comprar': return this.comprar(j);
       case 'rechazar': return this.abrirSubasta();
       case 'pagar': return this.pagarRenta(j);
       case 'duelo': return this.duelo(j);
+      case 'elegir': return this.elegirCambio(j, a.id);
+      case 'viajar': return this.viajar(j, a.casilla);
       case 'construir': return this.construir(j, a.casilla);
       case 'vender': return this.vender(j, a.casilla);
+      case 'subastar': return this.subastarPropia(j, a.casilla);
+      case 'carta': return this.usarCarta(j, a.indice);
       case 'terminar':
         if (this.fase !== 'fin') throw new Error('Aún no puedes terminar');
         return this.siguiente();
@@ -107,8 +155,23 @@ export class Game {
     }
   }
 
+  // Desde un transporte puedes ir a otro, una vez por tirada.
+  viajar(j, destino) {
+    if (this.fase !== 'fin' || TABLERO[j.pos].tipo !== 'transporte') throw new Error('Solo se viaja desde un transporte');
+    if (j.viajo) throw new Error('Ya viajaste en este turno');
+    if (TABLERO[destino]?.tipo !== 'transporte' || destino === j.pos) throw new Error('Elige otro transporte');
+    j.viajo = true;
+    if (destino < j.pos) this.sueldo(j);
+    j.pos = destino;
+    j.vuelos++;
+    this.log(`🚌 ${j.nombre} viaja a ${TABLERO[destino].nombre}`);
+    // El pasaje ya se pagó al llegar: aquí no se cobra renta, y si está libre se puede comprar.
+    if (!this.props[destino]) this.fase = 'comprar';
+  }
+
   tirar(j) {
     if (this.fase !== 'tirar') throw new Error('No puedes tirar ahora');
+    j.viajo = false;
     this.carta = null;
     const d = [this.dado(), this.dado()];
     this.dados = d;
@@ -120,6 +183,7 @@ export class Game {
     if (j.carcel > 0) {
       if (doble) {
         j.carcel = 0;
+        this.avisar({ tipo: 'libre', de: j.id });
         this.log(`${j.nombre} sale de la cárcel con dobles`);
       } else if (--j.carcel > 0) {
         this.fase = 'fin';
@@ -127,6 +191,7 @@ export class Game {
       } else {
         this.log(`${j.nombre} paga la fianza obligatoria`);
         if (!this.cobrar(j, FIANZA, null)) return;
+        this.avisar({ tipo: 'libre', de: j.id });
       }
       this.dobles = 0;
     } else if (doble) {
@@ -149,8 +214,9 @@ export class Game {
   }
 
   sueldo(j) {
-    const monto = SUELDO + (j.personaje === 'chasqui' ? 100 : 0);
+    const monto = SUELDO;
     j.dinero += monto;
+    this.avisar({ tipo: 'sueldo', de: j.id, monto });
     this.log(`${j.nombre} pasa por la Salida y cobra S/${monto}`);
   }
 
@@ -158,41 +224,164 @@ export class Game {
     const i = j.pos;
     const c = TABLERO[i];
     this.fase = 'fin';
-    if (c.tipo === 'calle' || c.tipo === 'transporte') {
+    if (c.precio) {
       const p = this.props[i];
-      if (!p) {
+      if (!p && c.tipo === 'unica') {
+        this.iniciarSubasta(i);
+      } else if (!p) {
         this.fase = 'comprar';
       } else if (p.dueno !== j.id) {
-        const monto = this.calcularRenta(i, j);
-        if (monto > 0) {
+        const monto = this.calcularRenta(i);
+        if (monto > 0 && this.inmune(j)) {
+          this.log(`🧿 ${j.nombre} tiene inmunidad y no paga renta`);
+        } else if (monto > 0) {
           this.renta = { casilla: i, dueno: p.dueno, monto };
           this.fase = 'renta';
+          // Solo se pregunta si aún puede jugarse la ruleta rusa; si no, paga de frente.
+          if (j.duelos <= 0) this.pagarRenta(j);
         }
       }
     } else if (c.tipo === 'impuesto') {
-      if (j.personaje === 'cuy') {
-        this.log(`${j.nombre} se escabulle y no paga impuestos`);
-      } else {
-        this.log(`${j.nombre} paga S/${c.monto} a la SUNAT`);
-        if (this.cobrar(j, c.monto, null)) this.pozo += c.monto;
-      }
+      if (this.inmune(j)) return this.log(`🧿 ${j.nombre} tiene inmunidad y no paga impuestos`);
+      this.log(`${j.nombre} paga S/${c.monto} a la SUNAT`);
+      if (this.cobrar(j, c.monto, null)) this.pozo += c.monto;
     } else if (c.tipo === 'feria') {
       if (this.pozo > 0) {
         j.dinero += this.pozo;
         this.log(`¡${j.nombre} se lleva el pozo de la Feria: S/${this.pozo}!`);
         this.pozo = 0;
       }
+      this.abrirRuleta();
+    } else if (c.tipo === 'ruleta') {
+      this.abrirRuleta();
     } else if (c.tipo === 'arresto') {
       this.arrestar(j);
+    } else if (c.efecto) {
+      this.casillaPeru(j, c);
     } else if (c.tipo === 'suerte') {
       this.sacarCarta(j);
     }
   }
 
+  // Muestra un aviso grande a todos.
+  anunciar(j, icono, texto, clase = 'suerte', lugar = '') {
+    this.avisar({ tipo: 'carta', clase, icono, texto, jugador: j.nombre, de: j.id, lugar });
+    this.log(`${icono} ${j.nombre}: ${texto}`);
+  }
+
+  inmune(j) { return j.inmuneHasta >= this.ronda; }
+
+  darInmunidad(j) { j.inmuneHasta = this.ronda + 2; }
+
+  casillaPeru(j, casilla) {
+    const c = casilla.efecto === 'mazo' ? this.elegir(MAZOS[casilla.tipo]) : casilla;
+    this.anunciar(j, c.icono, c.texto, casilla.tipo, casilla.nombre);
+    this.aplicar(j, c);
+  }
+
+  aplicar(j, c) {
+    if (this.inmune(j) && ['turno', 'pagar', 'retroceder', 'vender2'].includes(c.efecto)) {
+      this.log(`🧿 La inmunidad salva a ${j.nombre}`);
+    } else if (c.efecto === 'inicio') {
+      j.pos = 0;
+      j.vuelos++;
+      this.sueldo(j);
+    } else if (c.efecto === 'todos') {
+      for (const x of this.vivos()) x.dinero += c.valor;
+    } else if (c.efecto === 'vender2') {
+      // Solo vende casas: si no tienes, no pierdes nada.
+      const vendidas = [];
+      for (const i of this.suyas(j.id)) {
+        while (vendidas.length < 2 && this.props[i].nivel > 0) {
+          this.liquidar(j, i);
+          vendidas.push(i);
+        }
+      }
+      if (vendidas.length) this.avisar({ tipo: 'demoler', casillas: vendidas, titulo: '⚽ Vendiste casas por CR7' });
+      else this.log(`⚽ ${j.nombre} no tiene casas: no pierde nada`);
+    } else if (c.efecto === 'remate') {
+      this.rematar();
+    } else if (c.efecto === 'inmunidad') {
+      this.darInmunidad(j);
+    } else if (c.efecto === 'x2') {
+      j.x2++;
+    } else if (c.efecto === 'escudo') {
+      j.escudo++;
+    } else if (c.efecto === 'pase') {
+      j.pases++;
+    } else if (c.efecto === 'duelo') {
+      j.duelos++;
+    } else if (c.efecto === 'casa') {
+      this.casaGratis(j);
+    } else if (c.efecto === 'turno') {
+      j.pierde = c.valor || 1;
+      this.dobles = 0;
+    } else if (c.efecto === 'ganar') {
+      j.dinero += c.valor;
+    } else if (c.efecto === 'pagar') {
+      if (this.cobrar(j, c.valor, null)) this.pozo += c.valor;
+    } else if (c.efecto === 'cobrar') {
+      for (const r of this.vivos().filter((x) => x !== j)) {
+        if (this.fase === 'terminado') break;
+        this.cobrar(r, c.valor, j);
+      }
+    } else if (c.efecto === 'retroceder') {
+      j.pos = (j.pos - c.valor + TABLERO.length) % TABLERO.length;
+      this.caer(j);
+    }
+  }
+
+  casaGratis(j) {
+    const mias = this.suyas(j.id).filter((i) => TABLERO[i].tipo === 'calle' && this.props[i].nivel < 4);
+    if (mias.length) {
+      const i = this.elegir(mias);
+      this.props[i].nivel++;
+      this.avisar({ tipo: 'obra', casilla: i, de: j.id });
+      this.log(`Casa gratis en ${TABLERO[i].nombre}`);
+    } else {
+      j.dinero += 100;
+      this.log(`${j.nombre} no tiene dónde construir y recibe S/100`);
+    }
+  }
+
+  // Sorpresa para toda la mesa.
+  fenomeno(f = this.elegir(FENOMENOS)) {
+    if (f.id !== 'nino') this.avisar({ tipo: 'carta', clase: 'fenomeno', icono: f.icono, texto: f.texto, jugador: f.nombre });
+    this.log(`${f.icono} ${f.nombre}: ${f.texto}`);
+    const vivos = this.vivos().sort((a, b) => b.dinero - a.dinero);
+    if (f.id === 'nino') {
+      // El agua se lleva hasta 3 propiedades completas (con todo lo construido).
+      const lista = Object.keys(this.props).map(Number)
+        .filter((i) => !this.inmune(this.jugador(this.props[i].dueno)));
+      const perdidas = [];
+      this.avisar({ tipo: 'nino', perdidas });
+      for (let k = 0; k < 3 && lista.length; k++) {
+        const [i] = lista.splice(Math.floor(this.azar() * lista.length), 1);
+        const dueno = this.jugador(this.props[i].dueno);
+        delete this.props[i];
+        perdidas.push({ casilla: i, nombre: TABLERO[i].nombre, dueno: dueno.nombre, color: dueno.color });
+        this.log(`🌊 ${dueno.nombre} pierde ${TABLERO[i].nombre}`);
+      }
+    } else if (f.id === 'plata') {
+      for (const j of vivos) j.dinero += 100;
+    } else if (f.id === 'sunat') {
+      const rico = vivos[0];
+      if (!this.inmune(rico)) {
+        const monto = Math.min(200, rico.dinero);
+        rico.dinero -= monto;
+        this.pozo += monto;
+      }
+    } else if (f.id === 'bono') {
+      vivos[vivos.length - 1].dinero += 250;
+    }
+  }
+
   arrestar(j) {
+    if (this.inmune(j)) return this.log(`🧿 ${j.nombre} tiene inmunidad y se salva de la cárcel`);
     j.pos = TABLERO.findIndex((c) => c.tipo === 'visita');
     j.carcel = 3;
     this.dobles = 0;
+    this.avisar({ tipo: 'carcel', de: j.id });
     this.log(`${j.nombre} va a la cárcel`);
   }
 
@@ -208,19 +397,22 @@ export class Game {
       this.log(`${j.nombre} paga S/${FIANZA} de fianza`);
     }
     j.carcel = 0;
+    this.avisar({ tipo: 'libre', de: j.id });
   }
 
   grupoCompleto(dueno, grupo) {
     return TABLERO.every((c, i) => c.grupo !== grupo || this.props[i]?.dueno === dueno);
   }
 
-  calcularRenta(i, pagador) {
+  calcularRenta(i) {
     const c = TABLERO[i];
     const p = this.props[i];
     const dueno = this.jugador(p.dueno);
     if (dueno.carcel > 0) return 0;
     let monto;
-    if (c.tipo === 'transporte') {
+    if (c.tipo === 'unica') {
+      monto = Math.round(c.precio * 0.3) * [1, 2, 3, 4, 6][p.nivel];
+    } else if (c.tipo === 'transporte') {
       if (this.evento?.id === 'paro') return 0;
       const n = TABLERO.filter((t, k) => t.tipo === 'transporte' && this.props[k]?.dueno === p.dueno).length;
       monto = 25 * 2 ** (n - 1);
@@ -231,18 +423,13 @@ export class Game {
         : base * (this.grupoCompleto(p.dueno, c.grupo) ? 2 : 1);
     }
     if (this.evento?.id === 'turismo') monto *= 1.5;
-    if (dueno.personaje === 'puma') monto *= 1.2;
-    if (pagador.personaje === 'alpaca') monto *= 0.8;
+    if (dueno.x2 > 0) monto *= 2;
     return Math.round(monto);
-  }
-
-  precioPara(j, i) {
-    return Math.round(TABLERO[i].precio * (j.personaje === 'oso' ? 0.9 : 1));
   }
 
   comprar(j) {
     if (this.fase !== 'comprar') throw new Error('No hay nada que comprar');
-    const precio = this.precioPara(j, j.pos);
+    const precio = TABLERO[j.pos].precio;
     if (j.dinero < precio) throw new Error('No te alcanza');
     j.dinero -= precio;
     this.props[j.pos] = { dueno: j.id, nivel: 0 };
@@ -252,18 +439,59 @@ export class Game {
 
   abrirSubasta() {
     if (this.fase !== 'comprar') throw new Error('No hay nada que subastar');
-    this.subasta = { casilla: this.actual.pos, monto: 0, lider: null, cierra: Date.now() + TIEMPO_SUBASTA };
+    this.iniciarSubasta(this.actual.pos);
+  }
+
+  // Valor de la puja si alguien sube "extra".
+  siguientePuja(extra) {
+    const s = this.subasta;
+    return Math.min(s.tope, s.lider ? s.monto + extra : s.base);
+  }
+
+  // El banco abre a mitad de precio; un dueño, al valor completo. Nadie paga más de 1.5 veces.
+  iniciarSubasta(casilla, vendedor = null, volver = 'fin') {
+    const precio = TABLERO[casilla].precio;
+    const base = vendedor ? precio : Math.round(precio / 20) * 10;
+    const tope = Math.round(precio * 1.5);
+    this.subasta = { casilla, vendedor, volver, base, tope, monto: 0, lider: null, cierra: this.ahora() + TIEMPO_SUBASTA };
     this.fase = 'subasta';
-    this.log(`¡Subasta de ${TABLERO[this.actual.pos].nombre}!`);
+    this.log(`🔨 ¡Subasta de ${TABLERO[casilla].nombre}!`);
+  }
+
+  rematar() {
+    const libres = TABLERO.map((c, i) => i).filter((i) => TABLERO[i].precio && !this.props[i]);
+    if (libres.length) this.iniciarSubasta(this.elegir(libres));
+  }
+
+  subastarPropia(j, i) {
+    if (this.fase !== 'tirar' && this.fase !== 'fin') throw new Error('Ahora no puedes subastar');
+    const p = this.props[i];
+    if (p?.dueno !== j.id) throw new Error('No es tuya');
+    if (p.nivel > 0) throw new Error('Primero vende sus casas');
+    this.iniciarSubasta(i, j.id, this.fase);
+  }
+
+  // Si el jugador no responde a tiempo, el juego decide por él.
+  pasarPorTiempo() {
+    const j = this.actual;
+    this.log(`⏰ A ${j.nombre} se le acabó el tiempo`);
+    if (this.fase === 'tirar') this.tirar(j);
+    else if (this.fase === 'comprar') this.fase = 'fin';
+    else if (this.fase === 'ruleta') this.girar(j);
+    else if (this.fase === 'renta') this.pagarRenta(j);
+    else if (this.fase === 'elegir') this.elegirCambio(j, this.elegir(this.vivos().filter((x) => x !== j)).id);
+    else if (this.fase === 'fin') this.siguiente();
   }
 
   pujar(j, extra) {
     if (this.fase !== 'subasta') throw new Error('No hay subasta');
     if (j.quebrado) throw new Error('Estás fuera del juego');
-    if (![10, 50, 100].includes(extra)) throw new Error('Puja inválida');
-    const monto = this.subasta.monto + extra;
+    if (this.subasta.vendedor === j.id) throw new Error('No puedes pujar por lo tuyo');
+    if (![10, 20, 50].includes(extra)) throw new Error('Puja inválida');
+    const monto = this.siguientePuja(extra);
+    if (this.subasta.lider && monto <= this.subasta.monto) throw new Error('Ya se llegó al máximo');
     if (monto > j.dinero) throw new Error('No te alcanza');
-    Object.assign(this.subasta, { monto, lider: j.id, cierra: Date.now() + TIEMPO_SUBASTA });
+    Object.assign(this.subasta, { monto, lider: j.id, cierra: this.ahora() + TIEMPO_SUBASTA });
   }
 
   cerrarSubasta() {
@@ -272,13 +500,15 @@ export class Game {
     const j = lider && this.jugador(lider);
     if (j && !j.quebrado) {
       j.dinero -= monto;
+      const vendedor = this.jugador(this.subasta.vendedor);
+      if (vendedor && !vendedor.quebrado) vendedor.dinero += monto;
       this.props[casilla] = { dueno: j.id, nivel: 0 };
       this.log(`${j.nombre} gana la subasta de ${TABLERO[casilla].nombre} por S/${monto}`);
     } else {
       this.log(`Nadie pujó por ${TABLERO[casilla].nombre}`);
     }
+    this.fase = this.subasta.volver ?? 'fin';
     this.subasta = null;
-    this.fase = 'fin';
   }
 
   pagarRenta(j) {
@@ -286,45 +516,81 @@ export class Game {
     const { dueno, monto, casilla } = this.renta;
     this.renta = null;
     this.fase = 'fin';
+    const cobrador = this.jugador(dueno);
+    if (cobrador.x2 > 0) cobrador.x2--;
     this.log(`${j.nombre} paga S/${monto} de renta en ${TABLERO[casilla].nombre}`);
     this.cobrar(j, monto, this.jugador(dueno));
   }
 
-  // Duelo de dados: si gana no paga, si pierde paga el doble.
+  // Duelo: ruleta rusa con un cuetón. Disparan por turnos; a quien le revienta, pierde.
+  // Si pierde el retador paga el doble; si pierde el dueño, no se paga nada.
   duelo(j) {
     if (this.fase !== 'renta') throw new Error('No hay a quién retar');
     if (j.duelos <= 0) throw new Error('Ya no te quedan duelos');
     j.duelos--;
-    const rival = this.jugador(this.renta.dueno);
-    const tiro = (x) => this.dado() + this.dado() + (x.personaje === 'condor' ? 2 : 0);
-    const mio = tiro(j);
-    const suyo = tiro(rival);
-    if (mio > suyo) {
-      this.log(`⚔️ ${j.nombre} (${mio}) vence a ${rival.nombre} (${suyo}) y no paga`);
-      this.renta = null;
-      this.fase = 'fin';
+    this.ruso = {
+      num: ++this.contador, retador: j.id, rival: this.renta.dueno, turno: j.id,
+      bala: Math.floor(this.azar() * 6), tiros: 0, perdedor: null,
+    };
+    this.cierra = this.ahora() + TIEMPO_DISPARO;
+    this.fase = 'duelo';
+    this.log(`⚔️ ${j.nombre} reta a ${this.jugador(this.renta.dueno).nombre} a la ruleta rusa`);
+  }
+
+  jalar(j) {
+    const r = this.ruso;
+    if (this.fase !== 'duelo' || r.perdedor) throw new Error('No hay duelo');
+    if (j.id !== r.turno) throw new Error('Le toca al otro');
+    if (r.tiros === r.bala) {
+      r.perdedor = j.id;
+      this.cierra = this.ahora() + 4000;
+      this.log(`💥 ¡Le reventó el cuetón a ${j.nombre}!`);
     } else {
-      this.renta.monto *= 2;
-      this.log(`⚔️ ${j.nombre} (${mio}) pierde contra ${rival.nombre} (${suyo}): paga el doble`);
-      this.pagarRenta(j);
+      r.tiros++;
+      r.turno = j.id === r.retador ? r.rival : r.retador;
+      this.cierra = this.ahora() + TIEMPO_DISPARO;
     }
   }
 
-  costoCasa(i) { return 50 * (1 + Math.floor(TABLERO[i].grupo / 2)); }
+  resolverDuelo() {
+    const r = this.ruso;
+    if (!r.perdedor) return this.jalar(this.jugador(r.turno));
+    this.ruso = null;
+    this.fase = 'renta';
+    if (r.perdedor === r.retador) {
+      this.renta.monto *= 2;
+      this.pagarRenta(this.actual);
+    } else {
+      this.renta = null;
+      this.fase = 'fin';
+    }
+  }
+
+  costoCasa(i) {
+    return TABLERO[i].tipo === 'unica' ? 200 : 50 * (1 + Math.floor(TABLERO[i].grupo / 2));
+  }
+
+  // Motivo por el que no se puede construir en la casilla i, o null si se puede.
+  // Las ciudades piden todo el color; el Vaticano se construye solo.
+  trabaObra(j, i) {
+    const c = TABLERO[i];
+    const p = this.props[i];
+    if (!c || (c.tipo !== 'calle' && c.tipo !== 'unica') || p?.dueno !== j.id) return 'Ahí no puedes construir';
+    if (c.tipo === 'calle' && !this.grupoCompleto(j.id, c.grupo)) return 'Necesitas todas las ciudades de ese color';
+    if (p.nivel >= MAX_NIVEL) return 'Ya tiene hotel';
+    return null;
+  }
 
   construir(j, i) {
     if (this.fase !== 'tirar' && this.fase !== 'fin') throw new Error('Ahora no puedes construir');
-    const c = TABLERO[i];
-    const p = this.props[i];
-    if (!c || c.tipo !== 'calle' || p?.dueno !== j.id) throw new Error('Esa ciudad no es tuya');
-    if (this.evento?.id === 'apagon') throw new Error('Hay apagón, no se puede construir');
-    if (!this.grupoCompleto(j.id, c.grupo)) throw new Error('Necesitas todas las ciudades de ese color');
-    if (p.nivel >= MAX_NIVEL) throw new Error('Ya tiene hotel');
+    const traba = this.trabaObra(j, i);
+    if (traba) throw new Error(traba);
     const costo = this.costoCasa(i);
     if (j.dinero < costo) throw new Error('No te alcanza');
     j.dinero -= costo;
-    p.nivel++;
-    this.log(`${j.nombre} construye en ${c.nombre}`);
+    this.props[i].nivel++;
+    this.avisar({ tipo: 'obra', casilla: i, de: j.id });
+    this.log(`${j.nombre} construye en ${TABLERO[i].nombre}`);
   }
 
   vender(j, i) {
@@ -361,6 +627,7 @@ export class Game {
     const pagado = Math.min(j.dinero, monto);
     j.dinero -= pagado;
     if (acreedor) acreedor.dinero += pagado;
+    if (pagado > 0) this.avisar({ tipo: 'pago', de: j.id, a: acreedor?.id ?? null, monto: pagado });
     if (pagado < monto) {
       this.quebrar(j, acreedor);
       return false;
@@ -380,10 +647,18 @@ export class Game {
       this.renta = null;
       this.fase = 'fin';
     }
+    if (this.ruso && [this.ruso.retador, this.ruso.rival].includes(j.id)) {
+      this.ruso = null;
+      this.renta = null;
+      this.fase = 'fin';
+    }
     if (this.vivos().length <= 1) return this.terminar();
     if (eraActual) {
       this.subasta = null;
       this.renta = null;
+      this.rueda = null;
+      this.reto = null;
+      this.ruso = null;
       this.dobles = 0;
       this.siguiente();
     }
@@ -391,8 +666,7 @@ export class Game {
 
   sacarCarta(j) {
     const carta = this.elegir(CARTAS);
-    this.carta = { texto: carta.texto, jugador: j.nombre };
-    this.log(`🃏 ${j.nombre}: ${carta.texto}`);
+    this.anunciar(j, '🃏', carta.texto);
     const rivales = this.vivos().filter((x) => x !== j);
     const rico = [...rivales].sort((a, b) => b.dinero - a.dinero)[0];
     switch (carta.efecto) {
@@ -407,11 +681,13 @@ export class Game {
           else this.cobrar(j, -carta.monto, r);
         }
         break;
-      case 'mover':
-        if (carta.destino <= j.pos) this.sueldo(j);
-        j.pos = carta.destino;
+      case 'mover': {
+        const destino = typeof carta.destino === 'number' ? carta.destino : TABLERO.findIndex((c) => c.nombre === carta.destino);
+        if (destino <= j.pos) this.sueldo(j);
+        j.pos = destino;
         this.caer(j);
         break;
+      }
       case 'retroceder':
         j.pos = (j.pos - carta.pasos + TABLERO.length) % TABLERO.length;
         this.caer(j);
@@ -426,7 +702,10 @@ export class Game {
       }
       case 'derrumbe': {
         const i = this.suyas(rico.id).find((k) => this.props[k].nivel > 0);
-        if (i !== undefined) this.props[i].nivel--;
+        if (i !== undefined) {
+          this.props[i].nivel--;
+          this.avisar({ tipo: 'demoler', casillas: [i] });
+        }
         break;
       }
       case 'expropiar': {
@@ -445,16 +724,20 @@ export class Game {
 
   siguiente() {
     // Con dobles el mismo jugador vuelve a tirar.
-    if (this.dobles > 0 && !this.actual.quebrado && this.actual.carcel === 0) {
+    if (this.dobles > 0 && !this.actual.quebrado && this.actual.carcel === 0 && this.actual.pierde === 0) {
       this.fase = 'tirar';
       return;
     }
     this.dobles = 0;
     let vuelta = false;
-    do {
+    for (;;) {
       this.turno = (this.turno + 1) % this.jugadores.length;
       if (this.turno === 0) vuelta = true;
-    } while (this.actual.quebrado);
+      if (this.actual.quebrado) continue;
+      if (this.actual.pierde === 0) break;
+      this.actual.pierde--;
+      this.log(`💤 ${this.actual.nombre} pierde este turno`);
+    }
     this.fase = 'tirar';
     if (vuelta) this.nuevaRonda();
   }
@@ -463,14 +746,6 @@ export class Game {
     this.ronda++;
     this.evento = null;
     if (this.ronda > this.maxRondas) return this.terminar();
-    if (this.ronda % 3 !== 0) return;
-    this.evento = this.elegir(EVENTOS);
-    this.log(`📢 ${this.evento.nombre}: ${this.evento.texto}`);
-    if (this.evento.id === 'gratificacion') for (const j of this.vivos()) j.dinero += 150;
-    if (this.evento.id === 'huayco') {
-      const conCasas = Object.keys(this.props).filter((i) => this.props[i].nivel > 0);
-      if (conCasas.length) this.props[this.elegir(conCasas)].nivel--;
-    }
   }
 
   patrimonio(j) {
@@ -490,11 +765,17 @@ export class Game {
   }
 
   estado() {
-    const { jugadores, fase, turno, ronda, maxRondas, props, pozo, dados, tirada, registro, evento, carta, subasta, renta, ganador } = this;
+    const { jugadores, fase, turno, ronda, maxRondas, config, props, pozo, dados, tirada, registro, evento, carta, subasta, renta, ganador, rueda } = this;
+    const { avisos } = this;
+    const ruso = this.ruso && { ...this.ruso, bala: this.ruso.perdedor ? this.ruso.bala : null, resta: Math.max(0, this.cierra - this.ahora()) };
+    const reto = this.reto && { ...this.reto, resta: Math.max(0, this.cierra - this.ahora()) };
     return {
       jugadores: jugadores.map((j) => ({ ...j, patrimonio: this.patrimonio(j) })),
-      fase, turno, ronda, maxRondas, props, pozo, dados, tirada, registro, evento, carta, renta, ganador,
-      subasta: subasta && { ...subasta, resta: Math.max(0, subasta.cierra - Date.now()) },
+      config: this.config,
+      fase, turno, ronda, maxRondas, props, pozo, dados, tirada, registro, evento, carta, renta, ganador, rueda, reto, avisos, ruso,
+      subasta: subasta && { ...subasta, resta: Math.max(0, subasta.cierra - this.ahora()) },
     };
   }
 }
+
+Object.assign(Game.prototype, actividades, poderes);
