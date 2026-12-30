@@ -1,12 +1,15 @@
 {
   "name": "magnate-inca",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Juego de mesa multijugador de compra de propiedades, con ciudades del Peru",
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "node server/index.js",
-    "test": "node test/simular.js"
+    "start": "node iniciar.mjs",
+    "test": "node iniciar.mjs test",
+    "simular": "node iniciar.mjs simular",
+    "start:node": "node server/index.js",
+    "test:node": "node test/simular.js"
   },
   "dependencies": {
     "three": "^0.188.0",

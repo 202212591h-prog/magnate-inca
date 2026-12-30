@@ -1,4 +1,5 @@
 // Ventana central para decidir: comprar o subastar, pagar o ruleta rusa, y pujar.
+import { icono } from '/iconos.js';
 import { animando } from '/escenas.js';
 
 const caja = () => document.getElementById('decision');
@@ -16,8 +17,8 @@ function titulo(i, ...abajo) {
   const c = datos.tablero[i];
   const color = c.tipo === 'calle' ? datos.grupos[c.grupo] : c.tipo === 'unica' ? '#111' : '#37474f';
   return el('div', { className: 'escritura' },
-    el('header', { style: `background:${color}`, textContent: c.tipo === 'unica' ? '⭐ LUGAR ÚNICO' : c.tipo === 'transporte' ? 'TRANSPORTE' : 'TÍTULO DE PROPIEDAD' }),
-    el('div', { className: 'dibujo', textContent: c.icono }),
+    el('header', { style: `background:${color}`, textContent: c.tipo === 'unica' ? 'LUGAR ÚNICO' : c.tipo === 'transporte' ? 'TRANSPORTE' : 'TÍTULO DE PROPIEDAD' }),
+    c.imagen ? el('img', { src: `/imagenes/${c.imagen}`, alt: '', className: 'ilustracion' }) : el('div', { className: 'dibujo' }, icono('suerte')),
     el('h2', { textContent: c.nombre }),
     el('div', { className: 'valor', textContent: `Vale S/${c.precio}` }),
     ...abajo);
@@ -48,20 +49,20 @@ function armar() {
   if (!miTurno) return null;
   if (estado.fase === 'tirar' && yo.carcel) {
     return el('div', { className: 'escritura celda' },
-      el('header', { textContent: '🔒 ESTÁS EN LA CÁRCEL' }),
-      el('div', { className: 'dibujo', textContent: '⛓️' }),
+      el('header', { textContent: 'ESTÁS EN LA CÁRCEL' }),
+      el('div', { className: 'dibujo' }, icono('carcel')),
       el('div', { textContent: `Te quedan ${yo.carcel} intento(s) para sacar dobles` }),
       reloj,
       el('div', { className: 'acciones' },
-        boton(yo.pases ? '🎟️ Usar mi pase' : '💵 Pagar S/100 y salir', 'grande', yo.pases > 0 || yo.dinero >= 100, () => enviar('fianza')),
-        boton('🎲 Intentar dobles', 'grande sec', true, () => enviar('tirar'))));
+        boton(yo.pases ? 'Usar mi pase' : 'Pagar S/100 y salir', 'grande', yo.pases > 0 || yo.dinero >= 100, () => enviar('fianza')),
+        boton('Intentar dobles', 'grande sec', true, () => enviar('tirar'))));
   }
   if (estado.fase === 'comprar') {
     const i = yo.pos;
     const precio = datos.tablero[i].precio;
     return titulo(i, reloj, el('div', { className: 'acciones' },
-      boton(`✅ Comprar S/${precio}`, 'grande', yo.dinero >= precio, () => enviar('comprar')),
-      boton('🔨 Subastar', 'grande sec', true, () => enviar('rechazar'))));
+      boton(`Comprar S/${precio}`, 'grande', yo.dinero >= precio, () => enviar('comprar')),
+      boton('Subastar', 'grande sec', true, () => enviar('rechazar'))));
   }
   if (estado.fase === 'renta') {
     const dueno = estado.jugadores.find((j) => j.id === estado.renta.dueno);
@@ -70,8 +71,8 @@ function armar() {
       el('div', { className: 'puja', textContent: `S/${estado.renta.monto}` }),
       reloj,
       el('div', { className: 'acciones' },
-        boton('💵 Pagar', 'grande', true, () => enviar('pagar')),
-        boton('🔫 Ruleta rusa (1 vez)', 'grande rusa', yo.duelos > 0, () => enviar('duelo'))),
+        boton('Pagar', 'grande', true, () => enviar('pagar')),
+        boton('Ruleta rusa (1 vez)', 'grande rusa', yo.duelos > 0, () => enviar('duelo'))),
       el('small', { textContent: 'Ruleta rusa: si ganas no pagas; si pierdes pagas el doble.' }));
   }
   return null;
@@ -92,7 +93,7 @@ function pintar() {
   const reloj = caja().querySelector('.reloj');
   if (reloj) {
     const fin = reloj.dataset.fin ? finSubasta : finTurno;
-    reloj.textContent = fin ? `⏱️ ${Math.max(0, Math.ceil((fin - Date.now()) / 1000))}s` : '';
+    reloj.textContent = fin ? `${Math.max(0, Math.ceil((fin - Date.now()) / 1000))}s` : '';
   }
 }
 setInterval(pintar, 150);

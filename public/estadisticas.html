@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estadísticas · Magnate Inca</title>
+<style>
+  body { margin: 0; background: #2b2621; color: #2b2621; font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { color: #f2ebdc; margin: 0 0 4px; }
+  header p, header a { color: #e3cf9c; }
+  header button { font: inherit; font-weight: 700; padding: 8px 16px; border: 2px solid #9a8150; border-radius: 10px; background: transparent; color: #f2ebdc; cursor: pointer; }
+  header button.activo { background: #cda54e; color: #2b2621; }
+  section { background: #f2ebdc; border-top: 8px solid #9a8150; border-radius: 14px; padding: 16px 20px; margin-top: 18px; }
+  h2 { margin: 0; font-size: 19px; }
+  section p { margin: 4px 0 10px; color: #6b6255; }
+  .tabla { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid #d8c9a3; }
+  th:not(:first-child), td:not(:first-child) { text-align: right; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Estadísticas</h1>
+    <p><a href="/">Volver al juego</a></p>
+    <button id="reales">Partidas jugadas</button>
+    <button id="simuladas">Simulación de robots</button>
+    <p id="resumen"></p>
+  </header>
+  <div id="contenido"></div>
+</main>
+<script type="module" src="/estadisticas.js"></script>
+</body>
+</html>

@@ -9,18 +9,19 @@ import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
 import { jugadasDeRobots } from './robot.js';
-import { TABLERO, PERSONAJES, GRUPOS } from './data.js';
+import { TABLERO, PERSONAJES, GRUPOS, NOMBRES_GRUPOS } from './data.js';
 import { CUYES, PREMIO_RETO } from './actividades.js';
 import { OPCIONES, PODERES } from './cartas.js';
 
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUERTO = Number(process.env.PORT) || 3000;
-const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jfif': 'image/jpeg', '.webp': 'image/webp' };
 
 // Solo estas carpetas son visibles desde el navegador.
 const RUTAS = {
   '/vendor/three/': path.join(raiz, 'node_modules/three/build'),
   '/vendor/addons/': path.join(raiz, 'node_modules/three/examples/jsm'),
+  '/imagenes/': path.join(raiz, 'backend/imagenes'),
   '/': path.join(raiz, 'public'),
 };
 
@@ -136,7 +137,7 @@ const esLocal = (ip = '') => {
 
 wss.on('connection', (ws, req) => {
   const local = esLocal(req.socket.remoteAddress);
-  enviar(ws, { tipo: 'datos', tablero: TABLERO, personajes: PERSONAJES, grupos: GRUPOS, cuyes: CUYES, premio: PREMIO_RETO, opciones: OPCIONES, poderes: PODERES, enlaces: enlaces(), local });
+  enviar(ws, { tipo: 'datos', tablero: TABLERO, personajes: PERSONAJES, grupos: GRUPOS, nombresGrupos: NOMBRES_GRUPOS, cuyes: CUYES, premio: PREMIO_RETO, opciones: OPCIONES, poderes: PODERES, enlaces: enlaces(), local });
 
   ws.on('message', (crudo) => {
     try {
@@ -155,7 +156,7 @@ wss.on('connection', (ws, req) => {
           // La PC del juego manda, salvo que ya mande otra pestaña de la misma PC.
           if (!locales.has(juego.anfitrion?.id) || ![...clientes.values()].includes(juego.anfitrion.id)) juego.anfitrionId = id;
         }
-        enviar(ws, { tipo: 'bienvenida', token: id });
+        enviar(ws, { tipo: 'bienvenida', token: id, id });
       } else {
         const id = clientes.get(ws);
         if (!id) throw new Error('Primero entra a la sala');

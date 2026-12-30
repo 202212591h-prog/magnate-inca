@@ -16,10 +16,14 @@
   <div id="entrada" class="modal">
     <form class="caja" id="form-entrar">
       <h1>Magnate Inca</h1>
-      <p>Compra el Perú y deja en la quiebra a tus amigos.</p>
+      <p>Compra el Cusco y deja en la quiebra a tus amigos.</p>
       <input id="nombre" maxlength="16" placeholder="Tu nombre" autocomplete="off" required>
+      <input id="contrasena" type="password" maxlength="64" placeholder="Contraseña (opcional, guarda tu ranking)" autocomplete="current-password">
+      <input id="sala-codigo" maxlength="12" placeholder="Código de sala (opcional)" autocomplete="off">
       <button>Entrar con amigos</button>
-      <button type="button" id="solo" class="sec">🤖 Jugar contra robots</button>
+      <button type="button" id="solo" class="sec">Jugar contra robots</button>
+      <div id="ranking"></div>
+      <a href="/estadisticas.html" class="enlace-datos">Estadísticas de partidas</a>
     </form>
   </div>
 
@@ -30,9 +34,14 @@
       <div id="ajustes"></div>
       <p>Elige tu personaje (solo cambia la apariencia). De 2 a 6 jugadores.</p>
       <div id="personajes"></div>
-      <div id="robots"><button id="mas-robot" class="sec">🤖 Agregar robot</button> <button id="menos-robot" class="sec">Quitar robot</button></div>
+      <div id="foto" class="oculto">
+        <img id="foto-vista" alt="Tu foto de perfil">
+        <label class="boton-foto">Poner mi foto (opcional)<input id="foto-archivo" type="file" accept="image/*" hidden></label>
+        <button type="button" id="foto-quitar" class="sec">Quitar foto</button>
+      </div>
+      <div id="robots"><button id="mas-robot" class="sec">Agregar robot</button> <button id="menos-robot" class="sec">Quitar robot</button></div>
       <ul id="lista-sala"></ul>
-      <button id="mando" class="sec oculto">👑 Tomar el mando (esta es la PC del juego)</button>
+      <button id="mando" class="sec oculto">Tomar el mando (esta es la PC del juego)</button>
       <button id="empezar">Empezar partida</button>
       <p id="espera">Esperando a que el anfitrión empiece…</p>
     </div>
@@ -41,20 +50,29 @@
   <aside id="jugadores" class="panel"></aside>
   <aside id="derecha" class="panel">
     <span id="ronda"></span>
-    <button id="ver-registro" class="mini sec" title="Historial">📜</button>
+    <button id="ver-registro" class="mini sec" title="Historial">Historial</button>
     <div id="evento" class="oculto"></div>
     <div id="registro" class="oculto"></div>
   </aside>
 
-  <button id="vista" class="sec">🔭 Ver desde arriba</button>
+  <button id="vista" class="sec">Vista 2D</button>
   <div id="ficha-casilla" class="oculto"></div>
 
   <div id="decision" class="oculto"></div>
   <div id="herramientas" class="oculto">
-    <button id="ver-cartas">🃏 Mis cartas</button>
-    <button id="ver-obra">🏗️ Construir</button>
+    <button id="ver-cartas">Mis cartas</button>
+    <button id="ver-obra">Mis propiedades</button>
   </div>
   <div id="ventana" class="oculto"></div>
+  <div id="columna"><div id="feed"></div><div id="tratos"></div></div>
+  <aside id="chat" class="oculto">
+    <button type="button" id="chat-titulo">Chat</button>
+    <div id="chat-lista"></div>
+    <form id="chat-form">
+      <input id="chat-texto" maxlength="200" placeholder="Escribe un mensaje" autocomplete="off">
+      <button>Enviar</button>
+    </form>
+  </aside>
   <div id="barra" class="oculto">
     <div id="cuenta" class="oculto"></div>
     <div id="aviso"></div>
