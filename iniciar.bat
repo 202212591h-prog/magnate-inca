@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
 if not exist node_modules call npm install
-start "" http://localhost:3000
-node server/index.js
+set ABRIR_NAVEGADOR=1
+node iniciar.mjs
 pause

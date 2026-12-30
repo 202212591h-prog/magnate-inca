@@ -22,71 +22,6 @@ const bola = (r) => new THREE.SphereGeometry(r, 18, 14);
 const tubo = (a, b, h, lados = 16) => new THREE.CylinderGeometry(a, b, h, lados);
 const cono = (r, h, lados = 16) => new THREE.ConeGeometry(r, h, lados);
 
-// Figura de cada personaje sobre una base del color del jugador. Mira hacia +z.
-export function figura(personaje, color) {
-  const g = new THREE.Group();
-  pieza(g, tubo(0.4, 0.46, 0.14, 24), mate(color, { metalness: 0.5, roughness: 0.3 }), 0, 0.07);
-  const ojos = (y, z, sep = 0.08) => [-sep, sep].forEach((x) => pieza(g, bola(0.028), '#111111', x, y, z));
-  const patas = (c, sep = 0.13, alto = 0.24) => [[-sep, -0.14], [sep, -0.14], [-sep, 0.14], [sep, 0.14]]
-    .forEach(([x, z]) => pieza(g, tubo(0.05, 0.05, alto, 8), c, x, 0.14 + alto / 2, z));
-
-  if (personaje === 'alpaca') {
-    patas('#e8dcc4');
-    pieza(g, bloque(0.4, 0.32, 0.52, 0.15), '#f3ead8', 0, 0.52);
-    pieza(g, tubo(0.1, 0.12, 0.42), '#f3ead8', 0, 0.82, 0.18);
-    pieza(g, bloque(0.22, 0.2, 0.28, 0.08), '#f3ead8', 0, 1.06, 0.24);
-    [-0.07, 0.07].forEach((x) => pieza(g, cono(0.04, 0.16, 8), '#c9ab84', x, 1.23, 0.2));
-    pieza(g, bloque(0.42, 0.06, 0.24, 0.02), color, 0, 0.68);
-    ojos(1.09, 0.38, 0.07);
-  } else if (personaje === 'puma') {
-    patas('#c8893f');
-    pieza(g, bloque(0.36, 0.28, 0.62, 0.12), '#d99a4e', 0, 0.5);
-    pieza(g, bola(0.19), '#d99a4e', 0, 0.68, 0.34);
-    [-0.12, 0.12].forEach((x) => pieza(g, cono(0.07, 0.13, 8), '#a8702f', x, 0.87, 0.34));
-    pieza(g, bola(0.08), '#f5e1c0', 0, 0.63, 0.5);
-    pieza(g, tubo(0.04, 0.05, 0.45, 8), '#c8893f', 0, 0.7, -0.4).rotation.x = -0.8;
-    ojos(0.73, 0.51);
-  } else if (personaje === 'cuy') {
-    pieza(g, bola(0.3), '#d98c4a', 0, 0.42, -0.04).scale.set(1, 0.85, 1.15);
-    pieza(g, bola(0.21), '#f7efe3', 0, 0.55, 0.26);
-    [-0.17, 0.17].forEach((x) => pieza(g, bola(0.08), '#a5622f', x, 0.73, 0.2));
-    pieza(g, bola(0.04), '#e57373', 0, 0.52, 0.47);
-    ojos(0.62, 0.44, 0.09);
-  } else if (personaje === 'oso') {
-    pieza(g, bola(0.29), '#2b2421', 0, 0.45).scale.set(1, 1.1, 0.9);
-    pieza(g, bola(0.23), '#2b2421', 0, 0.88, 0.04);
-    [-0.17, 0.17].forEach((x) => pieza(g, bola(0.085), '#2b2421', x, 1.07));
-    // Anteojos claros del oso andino.
-    [-0.08, 0.08].forEach((x) => pieza(g, new THREE.TorusGeometry(0.065, 0.022, 8, 16), '#f0e0b8', x, 0.92, 0.24));
-    pieza(g, bola(0.09), '#e9d5a8', 0, 0.8, 0.22);
-    pieza(g, bola(0.035), '#111111', 0, 0.83, 0.31);
-    ojos(0.92, 0.25);
-  } else if (personaje === 'condor') {
-    pieza(g, tubo(0.04, 0.04, 0.25, 8), '#8d6e63', 0, 0.25);
-    pieza(g, bola(0.2), '#1f1f24', 0, 0.55).scale.set(1, 1, 1.35);
-    [-1, 1].forEach((s) => {
-      const ala = pieza(g, bloque(0.55, 0.06, 0.3, 0.02), '#2c2c34', s * 0.39, 0.68);
-      ala.rotation.z = s * 0.35;
-      pieza(ala, bloque(0.22, 0.07, 0.22, 0.02), '#eeeeee', s * 0.12);
-    });
-    pieza(g, new THREE.TorusGeometry(0.1, 0.045, 8, 16), '#ffffff', 0, 0.67, 0.2);
-    pieza(g, bola(0.12), '#d96b5f', 0, 0.82, 0.27);
-    pieza(g, cono(0.05, 0.16, 8), '#f2c14e', 0, 0.8, 0.42).rotation.x = Math.PI / 2;
-    ojos(0.86, 0.36, 0.07);
-  } else {
-    // Chasqui
-    [-0.09, 0.09].forEach((x) => pieza(g, tubo(0.055, 0.055, 0.3, 8), '#b9774a', x, 0.29));
-    pieza(g, cono(0.27, 0.5, 4), color, 0, 0.66).rotation.y = Math.PI / 4;
-    pieza(g, bola(0.17), '#c68656', 0, 1.02);
-    pieza(g, tubo(0.175, 0.175, 0.07), '#c62828', 0, 1.12);
-    pieza(g, cono(0.06, 0.24, 8), '#ffca28', 0, 1.29);
-    pieza(g, bloque(0.22, 0.24, 0.16, 0.05), '#8d6e63', 0, 0.72, -0.2);
-    ojos(1.04, 0.16, 0.06);
-  }
-  g.scale.setScalar(1.05);
-  return g;
-}
-
 // Tono más oscuro del color del jugador, para techos.
 const oscuro = (color) => `#${new THREE.Color(color).multiplyScalar(0.45).getHexString()}`;
 const vivo = (color) => mate(color, { emissive: color, emissiveIntensity: 0.3 });
@@ -116,16 +51,36 @@ export function hotel(color) {
 }
 
 // Ficha: pedestal dorado, aro de color, figura y cartel con el nombre.
-export function ficha(personaje, color, nombre) {
+// Retrato del jugador (su foto o su personaje) sobre un disco claro.
+function retrato(personaje, foto) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f2ebdc';
+  g.fillRect(0, 0, 256, 256);
+  const textura = new THREE.CanvasTexture(c);
+  textura.colorSpace = THREE.SRGBColorSpace;
+  textura.anisotropy = 16;
+  const img = new Image();
+  img.onload = () => {
+    g.drawImage(img, 0, 0, 256, 256);
+    textura.needsUpdate = true;
+  };
+  img.src = foto ?? `/imagenes/personaje_${personaje}.svg`;
+  return textura;
+}
+
+export function ficha(personaje, color, nombre, foto) {
   const g = new THREE.Group();
-  const oro = mate('#f2c14e', { metalness: 0.8, roughness: 0.25 });
-  pieza(g, tubo(0.62, 0.7, 0.12, 32), oro, 0, 0.06);
-  pieza(g, tubo(0.54, 0.54, 0.1, 32), vivo(color), 0, 0.16);
-  pieza(g, new THREE.TorusGeometry(0.62, 0.05, 10, 36), vivo(color), 0, 0.13).rotation.x = Math.PI / 2;
-  const cuerpo = figura(personaje, color);
-  cuerpo.position.y = 0.14;
-  cuerpo.scale.setScalar(1.25);
-  g.add(cuerpo);
+  pieza(g, tubo(0.72, 0.76, 0.3, 40), vivo(color), 0, 0.15);
+  // Borde blanco: la ficha se distingue aunque la casilla sea de su mismo color.
+  pieza(g, new THREE.TorusGeometry(0.72, 0.06, 10, 48), mate('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.5 }), 0, 0.31).rotation.x = Math.PI / 2;
+  const cara = new THREE.Mesh(new THREE.CircleGeometry(0.6, 40),
+    new THREE.MeshBasicMaterial({ map: retrato(personaje, foto), toneMapped: false }));
+  cara.rotation.x = -Math.PI / 2;
+  cara.position.y = 0.315;
+  g.add(cara);
+  g.userData.cara = cara;
   const c = document.createElement('canvas');
   c.width = 384;
   c.height = 96;
@@ -149,9 +104,10 @@ export function ficha(personaje, color, nombre) {
   textura.colorSpace = THREE.SRGBColorSpace;
   const cartel = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, depthTest: false, toneMapped: false }));
   cartel.scale.set(1.8, 0.45, 1);
-  cartel.position.y = 2.05;
+  cartel.position.set(0, 0.9, -0.75);
   cartel.renderOrder = 5;
   g.add(cartel);
+  g.userData.nombre = cartel;
   return g;
 }
 
@@ -194,7 +150,6 @@ export function ruedita() {
 // Paisaje del centro: cerros, Machu Picchu, lago, árboles y el Inti.
 export function paisaje(escena) {
   const g = new THREE.Group();
-  g.scale.set(1.4, 1, 1); // el centro es más ancho que alto
   escena.add(g);
   for (const [x, z, r, h] of [[-5.2, -5.4, 2.2, 2.4], [-2.2, -6, 2, 3.4], [1.6, -5.8, 2.4, 2.1], [5.4, -5.2, 1.7, 1.7]]) {
     pieza(g, cono(r, h, 8), mate('#6d5a46', { flatShading: true }), x, h / 2 - 0.2, z);

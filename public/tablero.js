@@ -1,33 +1,29 @@
 // Tablero 3D: casillas, fichas, construcciones, dados y cámara.
 import * as THREE from 'three';
+import { crearPlano } from '/plano.js';
+import { crearDados } from '/dados.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mate, pieza, bloque, ficha, casa, hotel, cofre, trebol, ruedita, vaticano, club, machupicchu, jaula, paisaje } from '/figuras.js';
 
-const ANCHO_H = 3; // ancho de las casillas de arriba y abajo
-const ANCHO_V = 2.1; // alto de las casillas de los costados
-const FONDO = 4; // profundidad hacia el centro (también el tamaño de las esquinas)
-const MITAD_X = (9 * ANCHO_H) / 2; // medio ancho del espacio central
-const MITAD_Z = (9 * ANCHO_V) / 2;
-const BORDE_X = MITAD_X + FONDO;
-const BORDE_Z = MITAD_Z + FONDO;
+const ANCHO = 2.3; // ancho de cada casilla, igual en los cuatro lados
+const FONDO = 3.5; // profundidad hacia el centro (también el tamaño de las esquinas)
+const MITAD = (9 * ANCHO) / 2; // medio ancho del espacio central
+const BORDE = MITAD + FONDO;
 
 // Datos de la casilla i (recorrido en sentido horario). El tablero es apaisado como la pantalla.
 function lugar(i) {
   const k = i % 10;
   const lado = Math.floor(i / 10);
   const horizontal = lado % 2 === 0; // lados de abajo y arriba
-  const medio = horizontal ? MITAD_X : MITAD_Z;
-  const paso = horizontal ? ANCHO_H : ANCHO_V;
-  const a = k === 0 ? null : medio - (k - 0.5) * paso;
-  const mx = MITAD_X + FONDO / 2;
-  const mz = MITAD_Z + FONDO / 2;
-  const esquinas = [[mx, mz], [-mx, mz], [-mx, -mz], [mx, -mz]];
-  const [x, z] = k === 0 ? esquinas[lado] : [[a, mz], [-mx, a], [-a, -mz], [mx, -a]][lado];
+  const a = k === 0 ? null : MITAD - (k - 0.5) * ANCHO;
+  const m = MITAD + FONDO / 2;
+  const esquinas = [[m, m], [-m, m], [-m, -m], [m, -m]];
+  const [x, z] = k === 0 ? esquinas[lado] : [[a, m], [-m, a], [-a, -m], [m, -a]][lado];
   const dentro = [[0, -1], [1, 0], [0, 1], [-1, 0]][lado]; // hacia el centro
   return {
-    x, z, dentro, esquina: k === 0,
-    w: k === 0 || !horizontal ? FONDO : ANCHO_H,
-    d: k === 0 || horizontal ? FONDO : ANCHO_V,
+    x, z, dentro, lado, esquina: k === 0,
+    w: k === 0 || !horizontal ? FONDO : ANCHO,
+    d: k === 0 || horizontal ? FONDO : ANCHO,
   };
 }
 
@@ -44,120 +40,101 @@ function lienzo(ancho, alto, pintar) {
   return t;
 }
 
-// Fondo, color del texto e icono de cada tipo de casilla.
-const ESTILO = {
-  salida: ['#00b34a', '#ffffff', '🚩'],
-  suerte: ['#ff9100', '#ffffff', '🃏'],
-  impuesto: ['#b00020', '#ffffff', '💰'],
-  visita: ['#37474f', '#ffffff', '🔒'],
-  feria: ['#c400a8', '#ffffff', '🎪'],
-  arresto: ['#0d1b66', '#ffffff', '👮'],
-  ruleta: ['#6a00d4', '#ffffff', '🎡'],
-  peru: ['#ff5722', '#ffffff', '❓'],
-  transporte: ['#1c1c1c', '#ffd000', '🚌'],
-  farandula: ['#ff1f8e', '#ffffff', '📸'],
-  cofre: ['#7a3e00', '#ffe082', '🧰'],
-  trebol: ['#00c853', '#ffffff', '🍀'],
-  unica: ['#f5c518', '#1a1200', '⭐'],
+// Todas las casillas comparten un formato: franja con la categoría, nombre, dibujo y precio.
+const PAPEL = '#f2ebdc';
+const TINTA = '#2b2621';
+const FRANJA = '#57514a'; // casillas que no son de un grupo
+const ROTULO = {
+  salida: ['INICIO', '', 'Cobra S/200'],
+  suerte: ['SORPRESA', ''],
+  impuesto: ['IMPUESTO', ''],
+  visita: ['DE VISITA', ''],
+  feria: ['FERIA', '', 'Gana el pozo'],
+  arresto: ['ARRESTO', ''],
+  ruleta: ['RULETA', ''],
+  peru: ['SORPRESA', ''],
+  transporte: ['TRANSPORTE', ''],
+  farandula: ['SORPRESA', ''],
+  cofre: ['SORPRESA', ''],
+  trebol: ['SORPRESA', ''],
+  unica: ['ÚNICO', ''],
 };
 
-// Color de cada grupo de ciudades y color del texto sobre él.
-const GRUPO = [["#8b3a0e","#ffffff"],["#00a8f0","#ffffff"],["#f0107c","#ffffff"],["#ff7a00","#ffffff"],["#e00b16","#ffffff"],["#ffd000","#1a1200"],["#00963c","#ffffff"],["#1233c4","#ffffff"]];
-
-// Escribe el texto en una o dos líneas, achicando hasta que entre.
+// Escribe el texto en una o dos líneas; si no entra, achica la letra.
 function ajustar(g, texto, x, y, maximo, tam) {
   const palabras = texto.split(' ');
-  g.font = `900 ${tam}px Segoe UI`;
+  g.font = `700 ${tam}px Segoe UI`;
   let lineas = [texto];
   if (palabras.length > 1 && g.measureText(texto).width > maximo) {
-    const corte = Math.ceil(palabras.length / 2);
-    lineas = [palabras.slice(0, corte).join(' '), palabras.slice(corte).join(' ')];
+    // Se corta donde las dos líneas quedan más parejas.
+    const cortes = palabras.slice(1).map((_, k) => [palabras.slice(0, k + 1).join(' '), palabras.slice(k + 1).join(' ')]);
+    const largo = (par) => Math.max(...par.map((l) => g.measureText(l).width));
+    lineas = cortes.reduce((mejor, par) => (largo(par) < largo(mejor) ? par : mejor));
   }
-  lineas.forEach((l, k) => g.fillText(l, x, y + (k - (lineas.length - 1) / 2) * tam * 1.02, maximo));
+  const ancho = Math.max(...lineas.map((l) => g.measureText(l).width));
+  if (ancho > maximo) {
+    tam = Math.floor((tam * maximo) / ancho);
+    g.font = `700 ${tam}px Segoe UI`;
+  }
+  lineas.forEach((l, k) => g.fillText(l, x, y + (k - (lineas.length - 1) / 2) * tam * 1.05, maximo));
 }
 
-function placa(g, x, y, w, h, color) {
-  g.fillStyle = color;
-  g.beginPath();
-  g.roundRect(x, y, w, h, 26);
-  g.fill();
-}
-
-function texturaCasilla(c, w, d) {
-  const E = 130; // píxeles por unidad
-  const W = Math.round((w - 0.1) * E);
-  const H = Math.round((d - 0.1) * E);
-  return lienzo(W, H, (g) => {
-    const calle = c.tipo === 'calle';
-    const [fondo, tinta, icono] = calle ? [...GRUPO[c.grupo], ''] : ESTILO[c.tipo];
-    g.fillStyle = fondo;
+function texturaCasilla(c, ancho, alto, color, categoria) {
+  const E = 150; // píxeles por unidad
+  const W = Math.round(ancho * E);
+  const H = Math.round(alto * E);
+  let contexto;
+  let marco; // dónde va la ilustración
+  const textura = lienzo(W, H, (g) => {
+    contexto = g;
+    const [rotulo, icono, nota] = c.tipo === 'calle' ? [categoria.toUpperCase()] : ROTULO[c.tipo];
+    g.fillStyle = PAPEL;
     g.fillRect(0, 0, W, H);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    const dibujo = c.icono ?? icono;
-    const precio = c.precio ?? c.monto;
-    const emoji = (x, y, r) => {
-      g.fillStyle = '#ffffff';
-      g.beginPath();
-      g.arc(x, y, r, 0, Math.PI * 2);
-      g.fill();
-      g.font = `${Math.round(r * 1.3)}px "Segoe UI Emoji"`;
-      g.fillStyle = '#000';
-      g.fillText(dibujo, x, y + r * 0.08);
-    };
-
-    if (W > H * 1.3) {
-      // Casillas de los costados: dibujo a la izquierda, nombre y precio a la derecha.
-      emoji(H / 2, H / 2, H * 0.37);
-      const x0 = H;
-      const ancho = W - x0 - 14;
-      placa(g, x0, 14, ancho, precio ? H * 0.6 : H - 28, '#ffffff');
-      g.fillStyle = '#111';
-      ajustar(g, c.nombre, x0 + ancho / 2, precio ? 14 + H * 0.3 : H / 2, ancho - 20, 62);
-      if (precio) {
-        g.fillStyle = tinta;
-        g.font = '900 68px Segoe UI';
-        g.fillText(`S/${precio}`, x0 + ancho / 2, H * 0.83);
-      }
-    } else {
-      emoji(W / 2, H * 0.27, Math.min(W * 0.36, H * 0.22));
-      placa(g, 14, H * 0.52, W - 28, H * (precio ? 0.27 : 0.4), '#ffffff');
-      g.fillStyle = '#111';
-      ajustar(g, c.nombre, W / 2, H * (precio ? 0.655 : 0.72), W - 50, 66);
-      if (precio) {
-        g.fillStyle = tinta;
-        g.font = '900 78px Segoe UI';
-        g.fillText(`S/${precio}`, W / 2, H * 0.9);
-      }
+    const franja = 74;
+    g.fillStyle = color ?? FRANJA;
+    g.fillRect(0, 0, W, franja);
+    g.fillStyle = '#fff';
+    ajustar(g, rotulo, W / 2, franja / 2 + 2, W - 16, 38);
+    const arriba = franja;
+    const resto = H - franja;
+    g.fillStyle = TINTA;
+    ajustar(g, c.nombre, W / 2, arriba + resto * 0.14, W - 24, 52);
+    const lado = Math.min(resto * 0.53, W - 36);
+    marco = [W / 2, arriba + resto * 0.53, lado]; // centro y tamaño del cuadro
+    if (!c.imagen) {
+      g.font = '108px "Segoe UI Emoji"';
+      g.fillText(rotulo, W / 2, arriba + resto * 0.525, W - 20);
     }
-    g.strokeStyle = '#ffffff';
-    g.lineWidth = 16;
-    g.strokeRect(8, 8, W - 16, H - 16);
-    g.strokeStyle = '#111';
-    g.lineWidth = 8;
+    const precio = c.precio ?? c.monto;
+    const pie = precio ? `S/${precio}` : nota;
+    if (pie) ajustar(g, pie, W / 2, arriba + resto * 0.9, W - 28, precio ? 58 : 40);
+    g.strokeStyle = TINTA;
+    g.lineWidth = 5;
     g.strokeRect(0, 0, W, H);
   });
+  if (c.imagen) {
+    const foto = new Image();
+    foto.onload = () => {
+      const [x, y, lado] = marco;
+      // Recorta al centro para que la imagen no se deforme.
+      const corte = Math.min(foto.width, foto.height);
+      contexto.save();
+      contexto.translate(x, y);
+      contexto.beginPath();
+      contexto.roundRect(-lado / 2, -lado / 2, lado, lado, 18);
+      contexto.clip();
+      contexto.drawImage(foto, (foto.width - corte) / 2, (foto.height - corte) / 2, corte, corte, -lado / 2, -lado / 2, lado, lado);
+      contexto.restore();
+      textura.needsUpdate = true;
+    };
+    foto.src = `/imagenes/${c.imagen}`;
+  }
+  return textura;
 }
 
-function caraDado(n) {
-  const puntos = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-  return lienzo(128, 128, (g) => {
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, 128, 128);
-    g.fillStyle = '#b71c1c';
-    for (const p of puntos[n]) {
-      g.beginPath();
-      g.arc(32 + (p % 3) * 32, 32 + Math.floor(p / 3) * 32, 13, 0, Math.PI * 2);
-      g.fill();
-    }
-  });
-}
-
-// Caras del cubo en orden +x,-x,+y,-y,+z,-z y el giro que deja cada número arriba.
-const CARAS = [3, 4, 1, 6, 2, 5];
-const ARRIBA = { 1: [0, 0, 0], 6: [Math.PI, 0, 0], 2: [-Math.PI / 2, 0, 0], 5: [Math.PI / 2, 0, 0], 3: [0, 0, Math.PI / 2], 4: [0, 0, -Math.PI / 2] };
-
-export function crearTablero(contenedor, casillas) {
+export function crearTablero(contenedor, casillas, grupos, nombresGrupos) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -169,8 +146,8 @@ export function crearTablero(contenedor, casillas) {
   const escena = new THREE.Scene();
   escena.background = lienzo(16, 512, (g) => {
     const cielo = g.createLinearGradient(0, 0, 0, 512);
-    cielo.addColorStop(0, '#1b2a6b');
-    cielo.addColorStop(1, '#37b6c9');
+    cielo.addColorStop(0, '#222b3a');
+    cielo.addColorStop(1, '#55697a');
     g.fillStyle = cielo;
     g.fillRect(0, 0, 16, 512);
   });
@@ -205,48 +182,45 @@ export function crearTablero(contenedor, casillas) {
     }
   });
   pieza(escena, bloque(64, 0.8, 52, 0.3), new THREE.MeshStandardMaterial({ map: madera, roughness: 0.45 }), 0, -1.65);
-  pieza(escena, bloque(BORDE_X * 2 + 1, 0.8, BORDE_Z * 2 + 1, 0.25), mate('#16110d'), 0, -0.9);
-  const oro = mate('#e0b23c', { metalness: 0.8, roughness: 0.28 });
-  const filoX = BORDE_X + 0.3;
-  const filoZ = BORDE_Z + 0.3;
+  pieza(escena, bloque(BORDE * 2 + 1, 0.8, BORDE * 2 + 1, 0.25), mate('#16110d'), 0, -0.9);
+  const oro = mate('#9a8150', { metalness: 0.6, roughness: 0.45 });
+  const filoX = BORDE + 0.3;
+  const filoZ = BORDE + 0.3;
   for (const s of [-1, 1]) {
     pieza(escena, bloque(filoX * 2, 0.4, 0.4, 0.14), oro, 0, -0.36, s * filoZ);
     pieza(escena, bloque(0.4, 0.4, filoZ * 2, 0.14), oro, s * filoX, -0.36, 0);
     for (const r of [-1, 1]) {
       pieza(escena, new THREE.CylinderGeometry(0.3, 0.4, 1.2, 16), oro, s * filoX, 0.15, r * filoZ);
-      pieza(escena, new THREE.SphereGeometry(0.34, 16, 12), mate('#fff3c4', { emissive: '#ffb300' }), s * filoX, 1, r * filoZ);
+      pieza(escena, new THREE.SphereGeometry(0.34, 16, 12), mate('#cdb98a'), s * filoX, 1, r * filoZ);
     }
   }
 
   const centro = new THREE.Mesh(
-    new THREE.PlaneGeometry(MITAD_X * 2, MITAD_Z * 2),
+    new THREE.PlaneGeometry(MITAD * 2, MITAD * 2),
     new THREE.MeshStandardMaterial({
-      map: lienzo(1536, 1075, (g) => {
-        const fondo = g.createRadialGradient(768, 537, 80, 768, 537, 950);
-        fondo.addColorStop(0, '#12a58f');
-        fondo.addColorStop(1, '#073b5c');
+      map: lienzo(1536, 1536, (g) => {
+        const fondo = g.createRadialGradient(768, 768, 80, 768, 768, 1100);
+        fondo.addColorStop(0, '#5d7268');
+        fondo.addColorStop(1, '#33453f');
         g.fillStyle = fondo;
-        g.fillRect(0, 0, 1536, 1075);
+        g.fillRect(0, 0, 1536, 1536);
         // Guarda de rombos al estilo de un tejido andino.
-        const tonos = ['#ffca28', '#ff1744', '#ffffff'];
+        const tonos = ['#b89b62', '#8f5446', '#cfc6b0'];
         const rombo = (x, y, color) => {
           g.fillStyle = color;
           g.beginPath();
-          g.moveTo(x, y - 18);
-          g.lineTo(x + 18, y);
-          g.lineTo(x, y + 18);
-          g.lineTo(x - 18, y);
+          g.moveTo(x, y - 14);
+          g.lineTo(x + 14, y);
+          g.lineTo(x, y + 14);
+          g.lineTo(x - 14, y);
           g.fill();
         };
-        for (let k = 0; k < 34; k++) for (const y of [24, 1051]) rombo(26 + k * 45, y, tonos[k % 3]);
-        for (let k = 1; k < 23; k++) for (const x of [26, 1510]) rombo(x, 24 + k * 45, tonos[k % 3]);
+        for (let k = 0; k < 34; k++) for (const y of [24, 1512]) rombo(26 + k * 45, y, tonos[k % 3]);
+        for (let k = 1; k < 33; k++) for (const x of [26, 1511]) rombo(x, 24 + k * 45, tonos[k % 3]);
         g.textAlign = 'center';
-        g.font = '900 170px Segoe UI';
-        g.lineWidth = 22;
-        g.strokeStyle = '#3a1d00';
-        g.strokeText('MAGNATE INCA', 768, 945, 1300);
-        g.fillStyle = '#ffd000';
-        g.fillText('MAGNATE INCA', 768, 945, 1300);
+        g.font = '900 150px Segoe UI';
+        g.fillStyle = '#e3cf9c';
+        g.fillText('MAGNATE INCA', 768, 1390, 1300);
       }),
     }),
   );
@@ -256,16 +230,25 @@ export function crearTablero(contenedor, casillas) {
   escena.add(centro);
 
   const clicables = [];
+  const caras = []; // dibujo de cada casilla, compartido con la vista 2D
   casillas.forEach((casilla, i) => {
     const l = lugar(i);
-    const lateral = casilla.tipo === 'calle' ? GRUPO[casilla.grupo][0] : '#8a6d3b';
-    pieza(escena, bloque(l.w - 0.06, 0.5, l.d - 0.06, 0.08), mate(lateral), l.x, -0.27, l.z);
+    pieza(escena, bloque(l.w - 0.04, 0.5, l.d - 0.04, 0.05), mate('#b7a888'), l.x, -0.27, l.z);
+    // Como en el Monopoly: cada lado se lee desde fuera, así que al girar el tablero
+    // el lado que queda adelante siempre se ve derecho.
+    const lateral = !l.esquina && l.lado % 2 === 1;
+    const [ancho, alto] = lateral ? [l.d, l.w] : [l.w, l.d];
+    const calle = casilla.tipo === 'calle';
+    const textura = texturaCasilla(casilla, ancho, alto, calle ? grupos[casilla.grupo] : null,
+      calle ? nombresGrupos[casilla.grupo] : '');
+    caras[i] = textura.image;
     // Sin sombreado de luz para que colores y letras se vean nítidos.
     const cara = new THREE.Mesh(
-      new THREE.PlaneGeometry(l.w - 0.14, l.d - 0.14),
-      new THREE.MeshBasicMaterial({ map: texturaCasilla(casilla, l.w, l.d), toneMapped: false }),
+      new THREE.PlaneGeometry(ancho - 0.08, alto - 0.08),
+      new THREE.MeshBasicMaterial({ map: textura, toneMapped: false }),
     );
     cara.rotation.x = -Math.PI / 2;
+    cara.rotation.z = [0, -Math.PI / 2, Math.PI, Math.PI / 2][l.lado];
     cara.position.set(l.x, -0.012, l.z);
     cara.userData.casilla = i;
     escena.add(cara);
@@ -278,51 +261,29 @@ export function crearTablero(contenedor, casillas) {
     const l = lugar(i);
     const obra = EDIFICIOS[casilla.nombre]();
     obra.scale.setScalar(0.9);
-    // En la fila del fondo el edificio va detrás, para no tapar el nombre.
-    const donde = l.dentro[1] === 1 ? -2.1 : 1.8;
+    const donde = FONDO / 2 - 0.1; // en el borde del centro, para no tapar la casilla
     obra.position.set(l.x + l.dentro[0] * donde, 0, l.z + l.dentro[1] * donde);
     obra.rotation.y = Math.atan2(-l.dentro[0], -l.dentro[1]);
     escena.add(obra);
   });
 
-  // Cartel flotante con la cara y el nombre del dueño.
-  const CARAS_PJ = { chasqui: '🏃', alpaca: '🦙', puma: '🐆', cuy: '🐹', oso: '🐻', condor: '🦅' };
-  const carteles = new Map();
-  function cartelDueno(j) {
-    const clave = j.personaje + j.color + j.nombre;
-    if (!carteles.has(clave)) {
-      const textura = lienzo(256, 300, (g) => {
+  const rotulos = new Map();
+  function rotuloDueno(j, hipotecada) {
+    const texto = hipotecada ? 'Hipotecada' : j.nombre;
+    const clave = texto + j.color;
+    if (!rotulos.has(clave)) {
+      const textura = lienzo(384, 92, (g) => {
         g.fillStyle = j.color;
-        g.beginPath();
-        g.arc(128, 116, 112, 0, Math.PI * 2);
-        g.fill();
-        g.beginPath();
-        g.moveTo(68, 205);
-        g.lineTo(128, 298);
-        g.lineTo(188, 205);
-        g.fill();
-        g.lineWidth = 12;
-        g.strokeStyle = '#fff';
-        g.beginPath();
-        g.arc(128, 116, 106, 0, Math.PI * 2);
-        g.stroke();
+        g.fillRect(0, 0, 384, 92);
+        g.fillStyle = '#fff';
+        g.font = '800 52px Segoe UI';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.font = '100px "Segoe UI Emoji"';
-        g.fillText(CARAS_PJ[j.personaje], 128, 92);
-        g.font = '900 44px Segoe UI';
-        g.lineWidth = 9;
-        g.strokeStyle = '#000b';
-        g.strokeText(j.nombre, 128, 174, 190);
-        g.fillStyle = '#fff';
-        g.fillText(j.nombre, 128, 174, 190);
+        g.fillText(texto, 192, 50, 360);
       });
-      carteles.set(clave, new THREE.SpriteMaterial({ map: textura, depthTest: false, toneMapped: false }));
+      rotulos.set(clave, new THREE.MeshBasicMaterial({ map: textura, toneMapped: false }));
     }
-    const cartel = new THREE.Sprite(carteles.get(clave));
-    cartel.scale.set(1.4, 1.64, 1);
-    cartel.renderOrder = 4;
-    return cartel;
+    return rotulos.get(clave);
   }
 
   // Figuras 3D sobre cofres, tréboles y ruletas.
@@ -332,69 +293,20 @@ export function crearTablero(contenedor, casillas) {
     if (!crear) return;
     const l = lugar(i);
     const adorno = crear();
-    adorno.position.set(l.x + l.dentro[0] * 1.75, 0, l.z + l.dentro[1] * 1.75);
+    adorno.position.set(l.x + l.dentro[0] * (FONDO / 2), 0, l.z + l.dentro[1] * (FONDO / 2));
     adorno.userData.tipo = casilla.tipo;
     escena.add(adorno);
     adornos.push(adorno);
   });
 
-  // Los cofres brillan en dorado y los tréboles en verde.
-  const destello = (color) => {
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const g = c.getContext('2d');
-    const luz = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-    luz.addColorStop(0, '#ffffff');
-    luz.addColorStop(0.25, color);
-    luz.addColorStop(1, color + '00');
-    g.fillStyle = luz;
-    g.fillRect(0, 0, 128, 128);
-    return new THREE.CanvasTexture(c);
-  };
-  const luces = { cofre: destello('#ffc400'), trebol: destello('#00ff6a') };
-  const brillos = [];
-  casillas.forEach((casilla, i) => {
-    const mapa = luces[casilla.tipo];
-    if (!mapa) return;
-    const l = lugar(i);
-    const brillar = () => ({ map: mapa, transparent: true, depthWrite: false, toneMapped: false });
-    const suelo = new THREE.Mesh(new THREE.PlaneGeometry(l.w * 1.25, l.d * 1.25), new THREE.MeshBasicMaterial(brillar()));
-    suelo.rotation.x = -Math.PI / 2;
-    suelo.position.set(l.x, 0.04, l.z);
-    const aura = new THREE.Sprite(new THREE.SpriteMaterial({ ...brillar(), blending: THREE.AdditiveBlending }));
-    aura.position.set(l.x + l.dentro[0] * 1.75, 0.5, l.z + l.dentro[1] * 1.75);
-    const chispas = Array.from({ length: 5 }, () => {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ ...brillar(), blending: THREE.AdditiveBlending }));
-      escena.add(s);
-      return s;
-    });
-    escena.add(suelo, aura);
-    brillos.push({ l, suelo, aura, chispas, fase: i });
-  });
-  function animarBrillos(t) {
-    for (const b of brillos) {
-      const pulso = 0.5 + 0.5 * Math.sin(t / 320 + b.fase);
-      b.suelo.material.opacity = 0.2 + pulso * 0.4;
-      b.aura.scale.setScalar(1.9 + pulso * 0.8);
-      b.chispas.forEach((s, k) => {
-        const sube = (t / 1500 + k / 5) % 1;
-        const a = k * 2.4 + t / 900;
-        s.position.set(b.l.x + Math.cos(a) * b.l.w * 0.4, 0.1 + sube * 1.8, b.l.z + Math.sin(a) * b.l.d * 0.4);
-        s.scale.setScalar(0.45 * Math.sin(sube * Math.PI));
-      });
-    }
-  }
-
   const animarPaisaje = paisaje(escena);
   const marcador = pieza(escena, new THREE.OctahedronGeometry(0.34), mate('#ffe57f', { emissive: '#ffab00', metalness: 0.4 }));
   let turnoId = null;
+  let yoId = null;
+  let tipoDado = '2d6';
 
-  const materialesDado = CARAS.map((n) => new THREE.MeshStandardMaterial({ map: caraDado(n), roughness: 0.4 }));
-  const dados = [-1, 1].map((x) => {
-    const d = pieza(escena, new THREE.BoxGeometry(1.5, 1.5, 1.5), mate('#ffffff'), x * 1.3, 0.55, 2.5);
-    d.material = materialesDado;
-    return d;
-  });
+  const dados = crearDados(escena);
+  dados.preparar('2d6');
 
   // Aro que invita a tocar los dados cuando te toca.
   const invita = pieza(escena, new THREE.TorusGeometry(2.6, 0.12, 12, 48), mate('#ffd54f', { emissive: '#ffab00' }), 0, -0.1, 2.5);
@@ -405,26 +317,53 @@ export function crearTablero(contenedor, casillas) {
   const fichas = new Map();
   const construcciones = new THREE.Group();
   escena.add(construcciones);
-  let giro = null;
   let tiradaVista = null;
   let valores = [1, 1];
 
-  // Las fichas se paran en la mitad interior para no tapar el nombre.
-  const sitio = (i, orden) => {
+  // Puestos fijos según cuántas fichas comparten la casilla: [a lo ancho, hacia el centro].
+  const PUESTOS = {
+    1: [[0, 0]],
+    2: [[-0.55, 0], [0.55, 0]],
+    3: [[-0.55, 0.55], [0.55, 0.55], [0, -0.55]],
+    4: [[-0.55, 0.55], [0.55, 0.55], [-0.55, -0.55], [0.55, -0.55]],
+    5: [[-0.55, 0.85], [0.55, 0.85], [-0.55, 0], [0.55, 0], [0, -0.85]],
+    6: [[-0.55, 0.85], [0.55, 0.85], [-0.55, 0], [0.55, 0], [-0.55, -0.85], [0.55, -0.85]],
+  };
+  const ESCALA = [0, 1, 0.7, 0.66, 0.66, 0.55, 0.55]; // tamaño de la ficha 3D
+  const PLANA = [0, 6, 3.8, 3.7, 3.7, 3, 3]; // ancho en la vista 2D, en % del tablero
+  const sitio = (i, [ancho, hondo]) => {
     const l = lugar(i);
-    const lejos = l.esquina ? 0 : 0.95;
-    const costado = (orden % 3 - 1) * 0.8;
-    const fila = Math.floor(orden / 3) * 0.6;
+    const adentro = hondo + (l.esquina ? 0 : 0.2);
     return new THREE.Vector3(
-      l.x + l.dentro[0] * (lejos - fila) + Math.abs(l.dentro[1]) * costado,
+      l.x + l.dentro[0] * adentro + Math.abs(l.dentro[1]) * ancho,
       0,
-      l.z + l.dentro[1] * (lejos - fila) + Math.abs(l.dentro[0]) * costado,
+      l.z + l.dentro[1] * adentro + Math.abs(l.dentro[0]) * ancho,
     );
   };
+  const enMedio = (i) => sitio(i, [0, 0]);
+
+  // Marco que señala la casilla de quien tiene el turno.
+  const foco = new THREE.Group();
+  escena.add(foco);
+  function enfocar(j) {
+    foco.clear();
+    if (!j) return;
+    const l = lugar(j.pos);
+    const luz = mate(j.color, { emissive: j.color, emissiveIntensity: 0.9 });
+    for (const s of [-1, 1]) {
+      pieza(foco, bloque(l.w + 0.12, 0.3, 0.16, 0.05), luz, l.x, 0.12, l.z + s * (l.d / 2));
+      pieza(foco, bloque(0.16, 0.3, l.d + 0.12, 0.05), luz, l.x + s * (l.w / 2), 0.12, l.z);
+    }
+  }
 
   function actualizar(estado, miId) {
+    plano.actualizar(estado);
+    yoId = miId;
     meToca = estado.fase === 'tirar' && estado.jugadores[estado.turno]?.id === miId;
     valores = estado.dados;
+    tipoDado = estado.config?.dados ?? '2d6';
+    dados.preparar(tipoDado);
+    dados.mostrar(valores);
     turnoId = estado.fase === 'sala' || estado.fase === 'terminado' ? null : estado.jugadores[estado.turno]?.id;
     for (const [id, f] of fichas) {
       if (!estado.jugadores.some((j) => j.id === id && !j.quebrado)) {
@@ -432,37 +371,44 @@ export function crearTablero(contenedor, casillas) {
         fichas.delete(id);
       }
     }
-    if (estado.tirada !== tiradaVista && tiradaVista !== null) giro = { inicio: performance.now() };
+    if (estado.tirada !== tiradaVista && tiradaVista !== null) dados.lanzar();
     tiradaVista = estado.tirada;
 
-    estado.jugadores.forEach((j, orden) => {
-      if (j.quebrado) return;
+    const activos = estado.jugadores.filter((j) => !j.quebrado);
+    for (const j of activos) {
+      // Quienes comparten casilla se reparten los puestos en orden de juego.
+      const juntos = activos.filter((o) => o.pos === j.pos);
+      const hogar = sitio(j.pos, PUESTOS[juntos.length][juntos.indexOf(j)]);
       let f = fichas.get(j.id);
-      const clave = j.personaje + j.color + j.nombre;
+      const clave = j.personaje + j.color + j.nombre + (j.foto ?? '');
       if (f && f.clave !== clave) {
         escena.remove(f.grupo);
         f = null;
       }
       if (!f) {
-        const grupo = ficha(j.personaje, j.color, j.nombre);
+        const grupo = ficha(j.personaje, j.color, j.nombre, j.foto);
         grupo.userData.jaula = jaula();
         grupo.add(grupo.userData.jaula);
-        grupo.position.copy(sitio(j.pos, orden));
+        grupo.position.copy(hogar);
+        grupo.scale.setScalar(ESCALA[juntos.length]);
         escena.add(grupo);
-        f = { grupo, pos: j.pos, vuelos: j.vuelos, ruta: [], clave, orden, color: j.color };
+        f = { grupo, pos: j.pos, vuelos: j.vuelos, ruta: [], clave, color: j.color, escala: ESCALA[juntos.length] };
         fichas.set(j.id, f);
       }
       f.grupo.userData.jaula.visible = j.carcel > 0;
-      if (f.pos !== j.pos || f.orden !== orden) {
+      f.grupo.userData.nombre.visible = j.id === turnoId || j.id === miId;
+      Object.assign(f, { hogar, talla: ESCALA[juntos.length], tamano: PLANA[juntos.length] });
+      if (f.pos !== j.pos || f.vuelos !== j.vuelos) {
         const n = casillas.length;
         const pasos = (j.pos - f.pos + n) % n;
         // Avances normales saltan casilla a casilla; cárcel y viajes van volando.
-        if (f.vuelos !== j.vuelos) f.ruta.push(Object.assign(sitio(j.pos, orden), { vuelo: true }));
-        else if (pasos <= 12 && !j.carcel) for (let k = 1; k <= pasos; k++) f.ruta.push(sitio((f.pos + k) % n, orden));
-        else f.ruta.push(sitio(j.pos, orden));
-        Object.assign(f, { pos: j.pos, orden, vuelos: j.vuelos });
+        if (f.vuelos !== j.vuelos) f.ruta.push({ i: j.pos, vuelo: true });
+        else if (pasos <= 12 && !j.carcel) for (let k = 1; k <= pasos; k++) f.ruta.push({ i: (f.pos + k) % n });
+        else f.ruta.push({ i: j.pos });
+        Object.assign(f, { pos: j.pos, vuelos: j.vuelos });
       }
-    });
+    }
+    enfocar(activos.find((j) => j.id === turnoId));
 
     construcciones.clear();
     for (const [i, p] of Object.entries(estado.props)) {
@@ -472,11 +418,11 @@ export function crearTablero(contenedor, casillas) {
       const [dx, dz] = l.dentro;
       const rumbo = Math.atan2(-dx, -dz); // las fachadas miran hacia fuera
       // Franja del dueño en el borde exterior.
-      const franja = pieza(construcciones, bloque(1.8, 0.22, 0.3, 0.06), mate(color, { emissive: color, emissiveIntensity: 0.45 }),
+      const franja = pieza(construcciones, bloque(1.6, 0.22, 0.3, 0.06), mate(color, { emissive: color, emissiveIntensity: 0.45 }),
         l.x - dx * (FONDO / 2 + 0.02), 0.06, l.z - dz * (FONDO / 2 + 0.02));
       franja.rotation.y = rumbo;
       // La casilla entera se tiñe del color del dueño.
-      const tinte = new THREE.Mesh(new THREE.PlaneGeometry(l.w - 0.14, l.d - 0.14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }));
+      const tinte = new THREE.Mesh(new THREE.PlaneGeometry(l.w - 0.14, l.d - 0.14), new THREE.MeshBasicMaterial({ color: p.hipotecada ? '#2b2621' : color, transparent: true, opacity: p.hipotecada ? 0.65 : 0.45, depthWrite: false }));
       tinte.rotation.x = -Math.PI / 2;
       tinte.position.set(l.x, 0.005, l.z);
       construcciones.add(tinte);
@@ -485,9 +431,10 @@ export function crearTablero(contenedor, casillas) {
         pieza(construcciones, bloque(l.w, 0.26, 0.22, 0.05), luz, l.x, 0.08, l.z + s * (l.d / 2 - 0.09));
         pieza(construcciones, bloque(0.22, 0.26, l.d, 0.05), luz, l.x + s * (l.w / 2 - 0.09), 0.08, l.z);
       }
-      const cartel = cartelDueno(dueno);
-      cartel.position.set(l.x + dx * 0.2, 1.75, l.z + dz * 0.2);
-      construcciones.add(cartel);
+      const rotulo = new THREE.Mesh(new THREE.PlaneGeometry(ANCHO - 0.24, 0.46), rotuloDueno(dueno, p.hipotecada));
+      rotulo.rotation.set(-Math.PI / 2, 0, [0, -Math.PI / 2, Math.PI, Math.PI / 2][l.lado]);
+      rotulo.position.set(l.x - dx * (FONDO / 2 - 0.3), 0.03, l.z - dz * (FONDO / 2 - 0.3));
+      construcciones.add(rotulo);
       // Casas y hotel en el borde interior.
       const bx = l.x + dx * (FONDO / 2 - 0.15);
       const bz = l.z + dz * (FONDO / 2 - 0.15);
@@ -504,14 +451,13 @@ export function crearTablero(contenedor, casillas) {
   }
 
   // La cámara se aleja lo justo para que el tablero entero quepa entre los paneles.
-  let desdeArriba = false;
   function encuadrar() {
     const { clientWidth: w, clientHeight: h } = contenedor;
     renderer.setSize(w, h);
     camara.aspect = w / h;
     camara.updateProjectionMatrix();
     const ancho = w > 900 ? (w - 400) / w : 0.98; // espacio de los paneles laterales
-    const elevacion = desdeArriba ? 1.55 : 1.22;
+    const elevacion = 1.22;
     const meta = new THREE.Vector3(0, 0, 0);
     const esquinas = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(x * filoX, 0, z * filoZ));
     let distancia = 45;
@@ -546,7 +492,7 @@ export function crearTablero(contenedor, casillas) {
   const sobreDados = (e) => {
     const r = renderer.domElement.getBoundingClientRect();
     rayo.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camara);
-    return rayo.intersectObjects([...dados, invita]).length > 0;
+    return rayo.intersectObjects([...dados.objetos(), invita]).length > 0;
   };
   // Cuenta como toque solo si no se arrastró para girar la cámara.
   let apoyo = null;
@@ -562,10 +508,21 @@ export function crearTablero(contenedor, casillas) {
   });
   renderer.domElement.addEventListener('pointerleave', () => alSenalar(null));
 
+  let en2d = localStorage.getItem('vista2d') === 'si';
+  const plano = crearPlano(contenedor, {
+    casillas, caras, lugar, borde: BORDE,
+    avisarCasilla: (i, x, y) => alSenalar(i, x, y),
+    tocarDados: () => {
+      if (!meToca) return;
+      meToca = false;
+      alTocarDados();
+    },
+  });
+  plano.mostrar(en2d);
+
   renderer.setAnimationLoop((t) => {
     animarEfectos(t);
     animarPaisaje(t);
-    animarBrillos(t);
     for (const a of adornos) {
       if (a.userData.disco) a.userData.disco.rotation.z = t / 600;
       else if (a.userData.tipo === 'trebol') a.rotation.y = t / 700;
@@ -574,56 +531,61 @@ export function crearTablero(contenedor, casillas) {
     marcador.visible = !!enTurno;
     if (enTurno) {
       marcador.position.copy(enTurno.grupo.position);
-      marcador.position.y += 3.1 + Math.sin(t / 250) * 0.18;
+      marcador.position.y += 2 + Math.sin(t / 250) * 0.15;
       marcador.rotation.y = t / 500;
     }
-    const progreso = giro ? Math.min(1, (performance.now() - giro.inicio) / 1600) : 1;
-    dados.forEach((d, k) => {
-      const cara = ARRIBA[valores[k]];
-      const resto = (1 - progreso) ** 2 * 12;
-      d.rotation.set(cara[0] + resto, cara[1], cara[2] + resto * (k ? -1 : 1));
-      d.position.y = 0.55 + Math.sin(progreso * Math.PI) * 3.5 + (meToca ? Math.abs(Math.sin(t / 220 + k)) * 0.5 : 0);
-    });
-    if (progreso === 1) giro = null;
+    dados.cuadro(t, control.getAzimuthalAngle(), meToca);
     invita.visible = meToca;
     invita.scale.setScalar(1 + Math.sin(t / 200) * 0.06);
 
-    for (const f of fichas.values()) mover(f, t);
     control.update();
-    renderer.render(escena, camara);
+    // Los retratos quedan derechos aunque se gire el tablero.
+    const rumbo = control.getAzimuthalAngle();
+    for (const f of fichas.values()) {
+      mover(f, t);
+      f.grupo.userData.cara.rotation.z = rumbo - f.grupo.rotation.y;
+    }
+    // En 2D el 3D sigue moviendo las fichas, pero no hace falta dibujarlo.
+    if (en2d) plano.cuadro(fichas, valores, turnoId, meToca, yoId, dados.rodando(), Number(tipoDado.split('d')[1]));
+    else renderer.render(escena, camara);
   });
 
-  // Cada casilla es un salto en arco; al caer la ficha se aplasta y suelta una onda.
+  // Cada casilla es un salto en arco por su centro; el último cae en el puesto que le toca.
   function mover(f, t) {
     const grupo = f.grupo;
+    f.escala += (f.talla - f.escala) * 0.15;
+    let aplaste = 0;
     if (f.golpe !== undefined) {
-      const p = Math.min(1, (t - f.golpe) / 220);
-      const aplaste = Math.sin(p * Math.PI) * 0.28;
-      grupo.scale.set(1 + aplaste, 1 - aplaste, 1 + aplaste);
+      const p = Math.min(1, (t - f.golpe) / 200);
+      aplaste = Math.sin(p * Math.PI) * 0.2;
       if (p === 1) f.golpe = undefined;
     }
-    const destino = f.ruta[0];
-    if (!destino || giro) return;
+    grupo.scale.set(1 + aplaste, 1 - aplaste, 1 + aplaste).multiplyScalar(f.escala);
+    const paso = f.ruta[0];
+    if (!paso) {
+      // Si alguien llega o se va, los demás se acomodan sin saltar.
+      grupo.position.lerp(f.hogar, 0.15);
+      return;
+    }
+    if (dados.rodando()) return;
+    const destino = f.ruta.length === 1 ? f.hogar : enMedio(paso.i);
     if (!f.salto) {
       const desde = grupo.position.clone();
-      const lejos = desde.distanceTo(destino);
-      const vuelo = destino.vuelo || lejos > 7;
-      f.salto = { desde, inicio: t, vuelo, dura: vuelo ? 1100 : 260, alto: vuelo ? 6 : 1.3 };
+      const vuelo = paso.vuelo || desde.distanceTo(destino) > 7;
+      f.salto = { desde, inicio: t, vuelo, dura: vuelo ? 1100 : 280, alto: vuelo ? 6 : 1.1 };
     }
     const { desde, inicio, dura, alto, vuelo } = f.salto;
     const p = Math.min(1, (t - inicio) / dura);
     grupo.position.lerpVectors(desde, destino, p);
     grupo.position.y = Math.sin(p * Math.PI) * alto;
     if (vuelo) grupo.rotation.y = p * Math.PI * 4;
-    else if (desde.distanceToSquared(destino) > 0.01) grupo.rotation.y = Math.atan2(destino.x - desde.x, destino.z - desde.z) * Math.sin(p * Math.PI);
     if (p < 1) return;
     grupo.position.copy(destino);
     grupo.rotation.y = 0;
     f.salto = null;
     f.golpe = t;
     f.ruta.shift();
-    onda(destino, f.color, f.ruta.length ? 1.2 : 2.8);
-    if (!f.ruta.length) onda(destino, '#ffffff', 1.9);
+    if (!f.ruta.length) onda(destino, f.color, 1.6);
   }
 
   function onda(donde, color, radio) {
@@ -758,13 +720,15 @@ export function crearTablero(contenedor, casillas) {
     inundar,
     construir,
     demoler,
-    moviendo: () => !!giro || [...fichas.values()].some((f) => f.ruta.length),
+    moviendo: () => dados.rodando() || [...fichas.values()].some((f) => f.ruta.length),
     alTocarDados(fn) { alTocarDados = fn; },
     alSenalar(fn) { alSenalar = fn; },
+    en2d: () => en2d,
     cambiarVista() {
-      desdeArriba = !desdeArriba;
-      encuadrar();
-      return desdeArriba;
+      en2d = !en2d;
+      localStorage.setItem('vista2d', en2d ? 'si' : 'no');
+      plano.mostrar(en2d);
+      return en2d;
     },
   };
 }

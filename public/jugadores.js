@@ -27,7 +27,7 @@ function contar(nodo, hasta) {
 
 function crear(id) {
   const partes = {
-    avatar: el('div', { className: 'avatar' }),
+    avatar: el('img', { className: 'avatar', alt: '' }),
     nombre: el('b'),
     dinero: el('div', { className: 'dinero' }),
     total: el('small'),
@@ -40,6 +40,7 @@ function crear(id) {
     el('div', { className: 'info' }, partes.nombre, partes.dinero, partes.total),
     partes.insignias, partes.chips, partes.fuera);
   raiz.dataset.jugador = id;
+  raiz.title = 'Ver sus propiedades';
   return { raiz, ...partes };
 }
 
@@ -62,14 +63,16 @@ export function pintarPaneles(estado, datos, miId, expulsar) {
     p.raiz.style.setProperty('--color', j.color);
     p.raiz.classList.toggle('turno', orden === estado.turno && estado.fase !== 'terminado');
     p.raiz.classList.toggle('fuera', j.quebrado);
-    p.avatar.textContent = j.quebrado ? '💀' : personaje.icono;
-    p.nombre.textContent = `${j.robot ? '🤖 ' : ''}${j.nombre}${j.id === miId ? ' (tú)' : ''}`;
+    const avatar = j.foto ?? `/imagenes/personaje_${personaje.id}.svg`;
+    if (p.avatar.getAttribute('src') !== avatar) p.avatar.src = avatar;
+    p.avatar.title = personaje.nombre;
+    p.nombre.textContent = `${j.nombre}${j.id === miId ? ' (tú)' : j.robot ? ' · bot' : ''}`;
     contar(p.dinero, j.dinero);
     p.total.textContent = j.quebrado ? 'En bancarrota' : `Total S/${j.patrimonio}`;
-    p.insignias.textContent = [
-      j.carcel ? '🔒' : '', j.pierde ? '💤' : '', j.inmuneHasta >= estado.ronda ? '🧿' : '',
-      j.escudo ? '🛡️' : '', j.x2 ? '✖️2' : '', j.cartas?.length ? `🃏${j.cartas.length}` : '',
-    ].filter(Boolean).join(' ');
+    p.insignias.replaceChildren(...[
+      j.carcel && 'Preso', j.pierde && 'Pierde turno', j.inmuneHasta >= estado.ronda && 'Inmune',
+      j.escudo && 'Escudo', j.x2 && 'Doble', j.cartas?.length && `${j.cartas.length} ${j.cartas.length === 1 ? 'carta' : 'cartas'}`,
+    ].filter(Boolean).map((t) => el('span', { textContent: t })));
     p.chips.replaceChildren(...Object.entries(estado.props).filter(([, q]) => q.dueno === j.id).map(([i, q]) => {
       const c = datos.tablero[i];
       return el('i', {

@@ -1,10 +1,10 @@
 # Magnate Inca
 
-Juego de mesa multijugador (2 a 6 jugadores) para comprar ciudades del Perú y dejar en bancarrota a tus amigos. Tablero 3D en el navegador.
+Juego de mesa multijugador (2 a 6 jugadores) para comprar las provincias y lugares emblemáticos del Cusco y dejar en bancarrota a tus amigos. Tablero 3D en el navegador.
 
 ## Cómo jugar
 
-Necesitas [Node.js](https://nodejs.org) 18 o superior **solo en la PC anfitriona**.
+Solo la PC anfitriona necesita [Node.js](https://nodejs.org) 18 o superior (descarga las librerías 3D) y [Rust](https://rustup.rs) (el servidor).
 
 1. Doble clic en `iniciar.bat` (o `npm install` y `npm start`).
 2. El anfitrión abre `http://localhost:3000`.
@@ -13,6 +13,17 @@ Necesitas [Node.js](https://nodejs.org) 18 o superior **solo en la PC anfitriona
 Si Windows pregunta por el firewall, permite el acceso en redes privadas.
 
 Con un cable Ethernet directo entre dos PCs, usa la IP que aparece junto a "Ethernet".
+
+## Salas, cuentas y partidas guardadas
+
+- **Código de sala:** cada código es una mesa aparte. Sin código se usa la sala principal.
+- **Contraseña (opcional):** la primera vez crea la cuenta; después permite volver a tu sitio y aparecer en el ranking. Viaja sin cifrar en la red local: no uses una importante.
+- **Foto de perfil (opcional):** se pone en la sala de espera; con cuenta, se recuerda para las siguientes partidas.
+- **Propiedades y tratos:** en "Mis propiedades" se construye, vende, hipoteca (el banco presta la mitad) y redime (préstamo + 10 %). Al hacer clic en la tarjeta de un jugador se ve lo que tiene y se le puede proponer un trato.
+- **Chat y vista 2D:** la sala tiene chat de texto; las ofertas de trato y su respuesta las ven todos. El botón "Vista 2D" muestra el tablero plano, que se puede girar.
+- **Ruleta:** porciones fijas, del tamaño de su probabilidad (30 % ganas, 25 % pierdes, 20 % ventajas, 15 % minijuegos, 10 % caos). Se ajustan en `backend/datos/juego.json` (campo `peso`, deben sumar 100).
+- **Dados:** el anfitrión elige 2 dados de 6, 2 de 8, 3 tetraedros, 1 dodecaedro o 1 icosaedro. Dobles = todos iguales (con un dado, la cara más alta); tres seguidos mandan a la cárcel. El turno pasa solo: lo que quieras hacer (construir, viajar, tratos) se hace antes de tirar.
+- **Guardado:** todo queda en `magnate.db`. Si cierras el servidor, la partida continúa al volver a abrirlo.
 
 ## Robots
 
@@ -45,7 +56,7 @@ Puedes subastar tus ciudades sin casas con el botón 🔨.
 - Cada jugador empieza con S/1500 y cobra S/200 al pasar por la Salida.
 - Si no compras una ciudad, se subasta entre todos.
 - Con todas las ciudades de un color puedes construir casas y un hotel.
-- Al deber renta puedes retar al dueño a una **ruleta rusa de cuetón** (2 retos por partida): si pierde él, no pagas; si pierdes tú, pagas el doble.
+- Al deber renta puedes retar al dueño a una **ruleta rusa de cuetón** (1 reto por partida): si pierde él, no pagas; si pierdes tú, pagas el doble.
 - **Casillas especiales:** Farándula y Magaly TV, cofres, trébol, pollada y el Puticlub.
 - **Inmunidad:** durante 2 rondas no pagas rentas ni castigos.
 - Cartas de **sabotaje** contra el rival más rico.
@@ -59,12 +70,16 @@ Puedes subastar tus ciudades sin casas con el botón 🔨.
 
 | Archivo | Contenido |
 |---|---|
-| `server/data.js` | Ciudades, precios, personajes, cartas y eventos |
-| `server/game.js` | Reglas |
-| `server/actividades.js` | Ruletas y minijuegos |
-| `server/index.js` | Servidor |
+| `backend/datos/juego.json` | Lugares, precios, personajes, cartas y ruleta |
+| `backend/imagenes/` | Ilustración de cada casilla (pega una foto `jpg`, `png` o `webp` con el mismo nombre que el `.svg`, reinicia y se usa la foto) |
+| `backend/src/juego.rs` | Reglas |
+| `backend/src/actividades.rs`, `cartas.rs`, `robot.rs` | Ruleta y minijuegos, cartas de poder, robots |
+| `backend/src/servidor.rs` | Salas y conexión con los navegadores |
+| `backend/src/db.rs` | Base de datos |
 | `public/` | Interfaz y tablero 3D |
-| `test/simular.js` | Prueba automática (`npm test`) |
+| `backend/tests/` | Pruebas (`npm test`) |
+
+En Windows sin Visual Studio C++ se compila con MSYS2: `cargo +stable-x86_64-pc-windows-gnu` y `C:\msys64\ucrt64\bin` en el PATH.
 
 ## Pendiente
 
@@ -72,3 +87,12 @@ Puedes subastar tus ciudades sin casas con el botón 🔨.
 - Más minijuegos
 - Intercambios entre jugadores
 - Jugar por internet
+
+## Estadísticas
+
+Cada partida registra lo que pasa (caídas, compras, rentas, cartas, minijuegos, quién gana).
+Se ven en `/estadisticas.html`. Para probar el equilibrio con partidas solo de robots:
+
+```powershell
+npm run simular -- 300
+```
